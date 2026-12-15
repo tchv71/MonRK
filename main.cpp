@@ -1,5 +1,5 @@
-#include <stdio.h>
-#include "pico/stdlib.h"
+//#include <stdio.h>
+//#include "pico/stdlib.h"
 #include "hardware/pio.h"
 
 // #include "build/pio_programs.pio.h"
@@ -18,7 +18,7 @@ extern "C" {
 #include <common.h>
 }
 #include "fifo.pio.h"
-#include "pico/sync.h"
+//#include "pico/sync.h"
 #include "CircBuffer.h"
 
 #include "tusb_config.h"
@@ -27,7 +27,7 @@ extern "C" {
 #include "ws2812.h"
 #include "init.h"
 #include "hardware/structs/ioqspi.h"
-#include "hardware/structs/sio.h"
+//#include "hardware/structs/sio.h"
 
 extern "C" {
 #include "sd.h"

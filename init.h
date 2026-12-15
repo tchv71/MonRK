@@ -3,12 +3,11 @@
 
 
 #include "inttypes.h"
-#include "hardware/gpio.h"
+//#include "hardware/gpio.h"
 #include <hardware/clocks.h>
 
 #include <pico/time.h>
 
-#include "hardware/clocks.h"
 #include <pico/stdlib.h>
 #include <hardware/vreg.h>
 
@@ -20,7 +19,7 @@
 
 //#include "logger.h"
 //#include "scancode_zx.h"
-#include "ws2812.h"
+//#include "ws2812.h"
 #define LEDBR 12
 
 // частота RP2040

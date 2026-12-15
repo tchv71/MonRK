@@ -3,3 +3,5 @@ Back/86rksd.c
 Back/fifo.pio
 Back/loop.cpp
 Back/main.cpp
+.cache
+.DS_Store
