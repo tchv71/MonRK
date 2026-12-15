@@ -91,26 +91,8 @@ void yield()
 
 extern void __loop()
 {
-#if 0
-#ifdef USE_TINYUSB
-    yield();
-#endif
-
-    tud_task(); // tinyusb device task
-    if (false && arduino::serialEventRun)
-    {
-        arduino::serialEventRun();
-    }
-#if 0
-    if (arduino::serialEvent1Run) {
-        arduino::serialEvent1Run();
-    }
-    if (arduino::serialEvent2Run) {
-        arduino::serialEvent2Run();
-    }
-#endif
-#endif
 }
+
 static struct _reent *_impure_ptr1 = nullptr;
 
 extern "C" void main_sd();
