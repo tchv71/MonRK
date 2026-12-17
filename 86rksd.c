@@ -7,22 +7,16 @@
 
 #include "common.h"
 #include <string.h>
-#include "sd.h"
 #include "fs.h"
 #include "proto.h"
 #include "pico/time.h"
 #include "hardware/gpio.h"
-#include "pico/stdlib.h"
-#include "hardware/sync.h"
 #include "gpios.h"
 #include "hardware/pio.h"
 //#include "hardware/rtc.h"
 #include "time.h"
 #include "pico/aon_timer.h"
-#include "pico/multicore.h"
-#include "pico/sync.h"
 #undef ERR_OK
-#include "pico/cyw43_arch.h"
 
 
 #define O_OPEN 0
@@ -180,7 +174,7 @@ void cmd_ver()
   // Версия + Производитель
   {
     flash char *ver = "V1.0 10-05-2014 ";
-    sendBinf(ver, 16);
+    sendBinf((BYTE*)ver, 16);
   }
 #ifdef USE_DMA
   sendFlush();
@@ -1071,7 +1065,7 @@ void main_sd()
   //multicore_fifo_push_blocking(0);
   {
     mutex_enter_blocking(&sd_mutex);
-    strcpy(buf, "boot/boot.rk");
+    strcpy((char*)buf, "boot/boot.rk");
     if (fs_open())
       error();
     if (fs_getfilesize())

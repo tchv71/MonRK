@@ -15,16 +15,10 @@ if(WIN32)
 else()
     set(USERHOME $ENV{HOME})
 endif()
-set(sdkVersion 2.2.0)
-set(toolchainVersion 14_2_Rel1)
-set(picotoolVersion 2.2.0)
+set(sdkVersion 2.3.1)
+set(toolchainVersion 15_2_Rel1)
+set(picotoolVersion 2.3.1)
 set(picoVscode ${USERHOME}/.pico-sdk/cmake/pico-vscode.cmake)
-add_compile_options(
-    -DPICO_STDIO_ENABLE_CRLF_SUPPORT=0
-    -DPICO_STDIO_USB_CONNECTION_WITHOUT_DTR=1
-    -DCFG_TUSB_CONFIG_FILE=\"./tusb_config2.h\"
-    #-DPICO_STDIO_USB_RESET_INTERFACE_SUPPORT_MS_OS_20_DESCRIPTOR=0
-)
 if (EXISTS ${picoVscode})
     include(${picoVscode})
 endif()
