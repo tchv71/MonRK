@@ -12,7 +12,7 @@
 #include <lwip/ip_addr.h>
 
 #define CONST
-#define USE_DMA 0//1
+#define USE_DMA 1
 #define USE_ETHERNET 1
 #define USE_SERIAL_DEBUG 1
 
