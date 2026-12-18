@@ -5,6 +5,7 @@
             "includePath": [
                 "${workspaceFolder}/**",
                 "${userHome}/.pico-sdk/sdk/2.3.1/**"
+                "${userHome}/.pico-sdk/sdk/2.3.1/**"
             ],
             "forcedInclude": [
                 "${workspaceFolder}/build/generated/pico_base/pico/config_autogen.h",
@@ -12,8 +13,12 @@
             ],
             "defines": [
                 "PICO_DEOPTIMIZED_DEBUG=1"
+                "${userHome}/.pico-sdk/sdk/2.3.1/src/common/pico_base_headers/include/pico.h"
             ],
-            "compilerPath": "${userHome}/.pico-sdk/toolchain/14_2_Rel1/bin/arm-none-eabi-gcc",
+            "defines": [
+                "PICO_DEOPTIMIZED_DEBUG=1"
+            ],
+            "compilerPath": "${userHome}/.pico-sdk/toolchain/15_2_Rel1/bin/arm-none-eabi-gcc",
             "compileCommands": [
                 "${workspaceFolder}/build/compile_commands.json"
             ],

@@ -2,19 +2,17 @@
 // (c) 10-05-2014 vinxru (aleksey.f.morozov@gmail.com)
 
 #include "proto.h"
-#include "pico/time.h"
-#include "hardware/gpio.h"
 
 void RkSd_Main();
 
 
-
-#if !USE_DMA
 enum DMA_MODE { DM_NONE = 0, DM_SEND, DM_RECEIVE} dm_mode;
 BYTE cmd_buf_send[32];
 BYTE cmd_buf_recv[32];
 BYTE* cmd_buf_send_ptr = cmd_buf_send;
 BYTE* cmd_buf_recv_ptr = cmd_buf_recv;
+
+#if !USE_DMA
 
 void DATA_BUS_OUT()
 {}
@@ -49,7 +47,7 @@ void sendStart(BYTE c)
 #endif
 }
 
-#if !USE_DMA
+#if USE_DMA
 void recvStartNoDma()
 {
   if (dm_mode == DM_SEND && cmd_buf_send_ptr != cmd_buf_send)
@@ -57,7 +55,6 @@ void recvStartNoDma()
   dm_mode = DM_RECEIVE;
   cmd_buf_recv_ptr = cmd_buf_recv;
 }
-
 WORD l;
 #endif
 
@@ -92,7 +89,8 @@ void sendByte(BYTE c)
   *cmd_buf_send_ptr++=c;
 #endif
 }
-#if !USE_DMA
+
+#if USE_DMA
 WORD lSend;
 void sendFlush()
 {

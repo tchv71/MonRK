@@ -7,22 +7,16 @@
 
 #include "common.h"
 #include <string.h>
-#include "sd.h"
 #include "fs.h"
 #include "proto.h"
 #include "pico/time.h"
 #include "hardware/gpio.h"
-#include "pico/stdlib.h"
-#include "hardware/sync.h"
 #include "gpios.h"
 #include "hardware/pio.h"
 //#include "hardware/rtc.h"
 #include "time.h"
 #include "pico/aon_timer.h"
-#include "pico/multicore.h"
-#include "pico/sync.h"
 #undef ERR_OK
-#include "pico/cyw43_arch.h"
 
 
 #define O_OPEN 0
@@ -153,7 +147,7 @@ void readInt(char rks)
     // Отправляем блок
     sendByte(STA_OK_BLOCK);
     sendBin((BYTE *)&readedLength, 2);
-#ifdef USE_DMA
+#if USE_DMA
     sendFlush();
     sleep_ms(10);
     dma_send(wptr, readedLength);
@@ -180,9 +174,9 @@ void cmd_ver()
   // Версия + Производитель
   {
     flash char *ver = "V1.0 10-05-2014 ";
-    sendBinf(ver, 16);
+    sendBinf((BYTE*)ver, 16);
   }
-#ifdef USE_DMA
+#if USE_DMA
   sendFlush();
 #endif
 }
@@ -307,7 +301,7 @@ void cmd_find()
 
     /* Отправляем */
     sendByte(STA_OK_ENTRY);
-#ifndef USE_DMA
+#if !USE_DMA
     sendBin ((BYTE*) &info, sizeof(info));
     sendByte (STA_WAIT);
 #else
@@ -491,7 +485,7 @@ void cmd_write()
     // Принимаем от компьютера блок данных
     sendByte(STA_OK_WRITE);
     sendBin((BYTE *)&fs_file_wlen, 2);
-#ifndef USE_DMA
+#if !USE_DMA
     recvStart();
     recvBin(fs_file_wbuf, fs_file_wlen);
 #else
@@ -740,7 +734,7 @@ BYTE RkSd_Loop()
   {
     // Проверяем наличие карты
     sendStart(STA_START);
-#ifndef USE_DMA
+#if !USE_DMA
     sendByte (STA_WAIT);
 #endif
     //if (fs_check ())
@@ -813,12 +807,12 @@ BYTE RkSd_Loop()
       // Вывод ошибки
       if (lastError && c != STA_START) 
         sendStart(lastError);
-#ifdef USE_DMA
+#if USE_DMA
       sendFlush();
 #endif
     }
 
-#ifndef USE_DMA
+#if !USE_DMA
     // Порт работает на выход
     wait();
     DATA_OUT();
@@ -1071,7 +1065,7 @@ void main_sd()
   //multicore_fifo_push_blocking(0);
   {
     mutex_enter_blocking(&sd_mutex);
-    strcpy(buf, "boot/boot.rk");
+    strcpy((char*)buf, "boot/boot.rk");
     if (fs_open())
       error();
     if (fs_getfilesize())
