@@ -726,6 +726,7 @@ void LedOn()
   //cyw43_arch_gpio_put(0, 1);
 }
 
+WORD rom_size;
 
 BYTE RkSd_Loop()
 {
@@ -800,6 +801,24 @@ BYTE RkSd_Loop()
         cmd_set_time();
         break;
 #endif
+      case 99:
+#if 1 // def DMA_TEST
+        // sendStart(0x45);
+        // sendFlush();
+#if 0
+    for (int i=0; i<rom_size; ++i)
+      rom[i] = (i%2 == 0) ? 0 : 0xFE;
+#endif
+        while (1)
+        {
+          dma_send(rom, rom_size);
+          dma_receive(buf, rom_size);
+          dma_send(buf, rom_size);
+          // static int n = 0;
+          // n = memcmp(buf, rom, rom_size);
+        }
+#endif
+        break;
       default:
         lastError = ERR_INVALID_COMMAND;
       }
@@ -1075,7 +1094,7 @@ void main_sd()
     if (fs_tmp > 256)
       error();
     {
-      WORD rom_size = (WORD)fs_tmp;
+      rom_size = (WORD)fs_tmp;
       if (fs_read0(rom, rom_size))
         error();
 
