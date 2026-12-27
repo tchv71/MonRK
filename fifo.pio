@@ -134,7 +134,7 @@ pullLoop2:
 .define public nIOW_PIN  6
 
 loop:
-  ;wait 0 gpio nDACK_PIN ; wait for nDACK to go active (low)
+  wait 0 gpio nDACK_PIN ; wait for nDACK to go active (low)
   wait 0 gpio nIOW_PIN  ; wait for nIOW to go active (low)
   jmp pin, loop
   wait 1 gpio nIOW_PIN  ; wait for nIOW high (inactive)
