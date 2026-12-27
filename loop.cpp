@@ -16,7 +16,6 @@ extern "C"
 #include <time.h>
 }
 #include "sntp.h"
-#include "hardware/rtc.h"
 
 #include "ftpd.h"
 #include "ftpd_cpm.h"
@@ -24,6 +23,10 @@ extern "C"
 #include "pico/sync.h"
 #include "CircBuffer.h"
 #include "init.h"
+#include "time.h"
+#include "stdlib.h"
+#include "pico/aon_timer.h"
+
 
 const uint8_t RXEMPTY = 1; // MASK FOR RX BUFFER EMPTY
 
@@ -294,7 +297,7 @@ static uint8_t g_ftp_buf_cpm[ETHERNET_BUF_MAX_SIZE] = {
 extern "C"
 {
     uint8_t Calendar_GetDayWeek(RTC_DateTypeDef thisDate);
-    void toRTC_Date(const datetime_t *t, RTC_DateTypeDef *rt);
+    void toRTC_Date(const struct tm *t, RTC_DateTypeDef *rt);
 }
 void networkInit()
 {
@@ -345,7 +348,7 @@ void networkInit()
     }
 
     // printf(" %d-%d-%d, %d:%d:%d\n", time.yy, time.mo, time.dd, time.hh, time.mm, time.ss);
-
+#if 0
     datetime_t t;
     t.day = time.dd;
     t.year = time.yy;
@@ -359,7 +362,7 @@ void networkInit()
     // Start the RTC
     rtc_init();
     rtc_set_datetime(&t);
-
+#endif
     ftpd_init(g_net_info.ip);
     ftpd_cpm_init(g_net_info.ip);
 

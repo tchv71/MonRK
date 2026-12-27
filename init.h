@@ -12,7 +12,7 @@
 #include <hardware/vreg.h>
 
 
-#include <hardware/structs/vreg_and_chip_reset.h>
+//#include <hardware/structs/vreg_and_chip_reset.h>
 
 #include <pico/bootrom.h>
 #include <pico/bootrom.h>

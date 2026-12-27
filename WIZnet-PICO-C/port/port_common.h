@@ -14,7 +14,7 @@
  */
 /* Common */
 #include "pico/stdlib.h"
-#include "pico/binary_info.h"
+//#include "pico/binary_info.h"
 #include "pico/critical_section.h"
 #include "hardware/spi.h"
 #include "hardware/dma.h"

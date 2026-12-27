@@ -7,18 +7,17 @@
 
 #include "common.h"
 #include <string.h>
-#include "sd.h"
 #include "fs.h"
 #include "proto.h"
 #include "pico/time.h"
 #include "hardware/gpio.h"
-#include "pico/stdlib.h"
-#include "hardware/sync.h"
 #include "gpios.h"
 #include "hardware/pio.h"
-#include "hardware/rtc.h"
+//#include "hardware/rtc.h"
+#include "time.h"
+#include "pico/aon_timer.h"
 #include "pico/multicore.h"
-#include "pico/sync.h"
+#undef ERR_OK
 
 
 #define O_OPEN 0
@@ -438,14 +437,14 @@ void cmd_lseek()
   else if (mode == 101)
   {
     if (fs_gettotal())
-      goto abort;
+      return;
   }
 
   // Свободное место на диске
   else if (mode == 102)
   {
     if (fs_getfree())
-      goto abort;
+      return;
   }
 
   else
@@ -601,42 +600,42 @@ uint8_t Calendar_GetDayWeek (RTC_DateTypeDef thisDate)
 	return (ret);
 }
 
-void toDatetime(const RTC_DateTypeDef *rt, datetime_t * t)
+void toDatetime(const RTC_DateTypeDef *rt, struct tm * t)
 {
   if (!t || !rt)
     return;
-  t->day = rt->Date;
-  t->month = rt->Month;
-  t->dotw = rt->WeekDay;
-  t->year = rt->Year + 20000;
+  t->tm_mday = rt->Date;
+  t->tm_mon = rt->Month;
+  t->tm_wday = rt->WeekDay;
+  t->tm_year = rt->Year + 20000;
 }
 
-void toDatetimeT(const RTC_TimeTypeDef *rt, datetime_t * t)
+void toDatetimeT(const RTC_TimeTypeDef *rt, struct tm * t)
 {
   if (!t || !rt)
     return;
-  t->sec = rt->Seconds;
-  t->min = rt->Minutes;
-  t->hour = rt->Hours;
+  t->tm_sec = rt->Seconds;
+  t->tm_min = rt->Minutes;
+  t->tm_hour = rt->Hours;
 }
 
-void toRTC_Date(const  datetime_t * t, RTC_DateTypeDef *rt)
+void toRTC_Date(const  struct tm * t, RTC_DateTypeDef *rt)
 {
   if (!t || !rt)
     return;
-  rt->Date    = t->day  ;
-  rt->Month   = t->month;
-  rt->WeekDay = t->dotw ;
-  rt->Year    = t->year - 2000 ;
+  rt->Date    = t->tm_mday  ;
+  rt->Month   = t->tm_mon;
+  rt->WeekDay = t->tm_wday ;
+  rt->Year    = t->tm_year - 2000 ;
 }
 
-void toRTC_Time(const  datetime_t * t, RTC_TimeTypeDef *rt)
+void toRTC_Time(const  struct tm * t, RTC_TimeTypeDef *rt)
 {
   if (!t || !rt)
     return;
-  rt->Hours   = t->hour ;
-  rt->Minutes = t->min;
-  rt->Seconds = t->sec;
+  rt->Hours   = t->tm_hour ;
+  rt->Minutes = t->tm_min;
+  rt->Seconds = t->tm_sec;
   rt->SecondFraction = 255 ;
   rt->SubSeconds = 0;
 }
@@ -647,8 +646,8 @@ void cmd_get_date()
 {
   sendStart(STA_WAIT);
   RTC_DateTypeDef sDate={0};
-  datetime_t t;
-  if (!rtc_get_datetime(&t))
+  struct tm  t;
+  if (!aon_timer_get_time_calendar(&t))
   {
     lastError = ERR_DATETIME;
     return;
@@ -676,8 +675,8 @@ void cmd_set_date()
 
   // Режим передачи и подтверждение
   sendStart (STA_WAIT);
-  datetime_t t;
-  if (!rtc_get_datetime(&t))
+  struct tm t;
+  if (!aon_timer_get_time_calendar(&t))
   {
     lastError = ERR_DATETIME;
     return;
@@ -685,7 +684,7 @@ void cmd_set_date()
   }
   toDatetime(&sDate, &t);
 
-  if (!rtc_set_datetime(&t))
+  if (!aon_timer_set_time_calendar(&t))
   {
     lastError = ERR_DATETIME;
     return;
@@ -702,8 +701,8 @@ void cmd_get_time()
   sendStart(STA_WAIT);
   RTC_TimeTypeDef sTime={0};
 
-  datetime_t t;
-  if (!rtc_get_datetime(&t))
+  struct tm t;
+  if (!aon_timer_get_time_calendar(&t))
   {
     lastError = ERR_DATETIME;
     return;
@@ -728,8 +727,8 @@ void cmd_set_time()
   sTime.Seconds = recvByte();
   sTime.SecondFraction = recvByte();
   sTime.SubSeconds = recvByte();
-  datetime_t t;
-  if (!rtc_get_datetime(&t))
+  struct tm t;
+  if (!aon_timer_get_time_calendar(&t))
   {
     lastError = ERR_DATETIME;
     return;
@@ -737,7 +736,7 @@ void cmd_set_time()
   }
   toDatetimeT(&sTime, &t);
 
-  if (!rtc_set_datetime(&t))
+  if (!aon_timer_set_time_calendar(&t))
   {
     lastError = ERR_DATETIME;
     return;

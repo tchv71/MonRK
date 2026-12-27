@@ -23,7 +23,7 @@ if (EXISTS ${picoVscode})
     include(${picoVscode})
 endif()
 # ====================================================================================
-set(PICO_BOARD pico CACHE STRING "Board type")
+set(PICO_BOARD pico2 CACHE STRING "Board type")
 
 # Pull in Raspberry Pi Pico SDK (must be before project)
 include(pico_sdk_import.cmake)
@@ -64,10 +64,11 @@ target_link_libraries(MonRk PRIVATE
         hardware_pio
         hardware_spi
         hardware_dma
-        hardware_rtc
+        #hardware_rtc
         #tinyusb_device
         pico_multicore
         pico_unique_id
+        pico_aon_timer
         IOLIBRARY_FILES
         ETHERNET_FILES
         SNTP_FILES
