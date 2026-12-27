@@ -3,7 +3,6 @@
 #include "gpios.h"
 #include "fifo.pio.h"
 #include "common.h"
-#include "hardware/sync.h"
 #include "proto.h"
 // #include "port_common.h"
 
@@ -16,8 +15,6 @@
 
 #include "ftpd.h"
 #include "ftpd_cpm.h"
-#include "pico/multicore.h"
-#include "pico/sync.h"
 #include "time.h"
 #include "stdlib.h"
 #include "pico/aon_timer.h"
