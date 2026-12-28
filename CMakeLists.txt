@@ -18,6 +18,9 @@ endif()
 set(sdkVersion 2.3.1)
 set(toolchainVersion 15_2_Rel1)
 set(picotoolVersion 2.3.1)
+set(sdkVersion 2.3.1)
+set(toolchainVersion 15_2_Rel1)
+set(picotoolVersion 2.3.1)
 set(picoVscode ${USERHOME}/.pico-sdk/cmake/pico-vscode.cmake)
 if (EXISTS ${picoVscode})
     include(${picoVscode})
@@ -38,19 +41,21 @@ pico_sdk_init()
 #add_subdirectory(WIZnet-PICO-C)
 
 # Add executable. Default name is the project name, version 0.1
-
 add_executable(MonRk )
 target_sources(MonRk PRIVATE main.cpp
 # Serial.cpp RP2040USB.cpp
  loop.cpp sd.c 86rksd.c fs.c proto.c usb_msc_driver.c
  cpmfs.c device.c ftpd.c ftpd_cpm.c common.h
 )
+add_compile_definitions(PICO_STACK_SIZE=0x4000)
+pico_set_linker_script(MonRk ${CMAKE_SOURCE_DIR}/memmap_custom.ld)
 
 pico_set_program_name(MonRk "MonRK")
 pico_set_program_version(MonRk "0.1")
 
 # generate header file from pio
 pico_generate_pio_header(MonRk ${CMAKE_CURRENT_LIST_DIR}/fifo.pio)
+pico_generate_pio_header(MonRk ${CMAKE_CURRENT_LIST_DIR}/ws2812.pio)
 
 # Modify the below lines to enable/disable output over UART/USB
 pico_enable_stdio_uart(MonRk 0)

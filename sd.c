@@ -20,6 +20,7 @@ Version 0.99 5-05-2013
 #include <hardware/spi.h>
 #include <hardware/gpio.h>
 #include "spi_sd.h"
+#include "gpios.h"
 
 BYTE sd_sdhc; /* Используется SDHC карта */
 
@@ -33,16 +34,20 @@ BYTE sd_sdhc; /* Используется SDHC карта */
 
 static void SD_CS_ENABLE()
 {
-  gpio_put(SPI_CSn, 0);
+  MTX_ENTER();
+  gpio_put(PIN_SPI_CSn, 0);
   uint8_t fill = SPI_FILL_CHAR;
   spi_write_blocking(_SPI, &fill, 1);
+  MTX_EXIT();
 }
 
 static void SD_CS_DISABLE()
 {
-  gpio_put(SPI_CSn, 1);
+  MTX_ENTER();
+  gpio_put(PIN_SPI_CSn, 1);
   uint8_t fill = SPI_FILL_CHAR;
   spi_write_blocking(_SPI, &fill, 1);
+  MTX_EXIT();
 }
 /* Совместимость с разными версиями CodeVisionAVR */
 #ifndef SPI2X
@@ -62,12 +67,12 @@ static void SD_CS_DISABLE()
   }
 #endif
 
-static void spi_transmit(BYTE data)
+static __force_inline void spi_transmit(BYTE data)
 {
   spi_write_blocking(_SPI, &data, 1);
 }
 
-static BYTE spi_receive()
+static __force_inline BYTE spi_receive()
 {
   BYTE data;
   spi_read_blocking(_SPI, 0xff, &data, 1);
@@ -138,13 +143,18 @@ static BYTE sd_sendCommand(BYTE cmd, DWORD arg)
 
 BYTE sd_check()
 {
+  MTX_ENTER();
   BYTE i = 0;
   do
   {
     sd_sendCommand(APP_CMD, 0);
     if (sd_sendCommand(SD_SEND_OP_COND, 0x40000000) == 0)
+    {
+      MTX_EXIT();
       return 0;
+    }
   } while (--i);
+  MTX_EXIT();
   return 1;
 }
 
@@ -155,7 +165,7 @@ BYTE sd_check()
 static BYTE sd_init_int()
 {
   BYTE i;
-
+  MTX_ENTER();
   /* Сбрасываем SDHC флаг */
   sd_sdhc = 0;
 
@@ -183,18 +193,23 @@ static BYTE sd_init_int()
     if (sd_sendCommand(READ_OCR, 0) != 0)
       goto abort;
   }
-
+  MTX_EXIT();
   return 0;
 abort:
+  MTX_EXIT();
   return 1;
 }
 
 /**************************************************************************
  *  Инициализация карты                                                    *
  **************************************************************************/
+static bool bSdInitialized = false;
 
 BYTE sd_init()
 {
+  if (bSdInitialized)
+    return 0;
+  MTX_ENTER();
   BYTE tries;
 
   /* Освобождаем CS на всякий случай */
@@ -209,13 +224,15 @@ BYTE sd_init()
     if (--tries == 0)
     {
       lastError = ERR_DISK_ERR;
+      MTX_EXIT();
       return 1;
     }
 
   /* Включаем максимальную скорость */
   // SPI_HIGHSPEED
   spi_set_baudrate(_SPI, 10 * 1000 * 1000);
-
+  MTX_EXIT();
+  bSdInitialized = true;
   return 0;
 }
 
@@ -237,11 +254,13 @@ static BYTE sd_waitBus(BYTE byte)
 /**************************************************************************
  *  Чтение произвольного участка сектора                                   *
  **************************************************************************/
-
+extern mutex_t sd_mutex;
 BYTE sd_read(BYTE *buffer, DWORD sector, WORD offsetInSector, WORD length)
 {
   BYTE b;
   WORD i;
+
+  MTX_ENTER();
 
   /* Посылаем команду */
   if (sd_sendCommand(READ_SINGLE_BLOCK, sector))
@@ -277,12 +296,14 @@ BYTE sd_read(BYTE *buffer, DWORD sector, WORD offsetInSector, WORD length)
   SD_CS_DISABLE();
   spi_receive();
 
+  MTX_EXIT();
   /* Ок */
   return 0;
 
   /* Ошибка и отпускаем CS.*/
 abort:
   SD_CS_DISABLE();
+  MTX_EXIT();
   lastError = ERR_DISK_ERR;
   return 1;
 }
@@ -295,6 +316,7 @@ BYTE sd_write512(BYTE *buffer, DWORD sector)
 {
   WORD n;
 
+  MTX_ENTER();
   /* Посылаем команду */
   if (sd_sendCommand(WRITE_SINGLE_BLOCK, sector))
     goto abort;
@@ -325,12 +347,14 @@ BYTE sd_write512(BYTE *buffer, DWORD sector)
   SD_CS_DISABLE();
   spi_receive();
 
+  MTX_EXIT();
   /* Ок */
   return 0;
 
   /* Ошибка.*/
 abort:
   SD_CS_DISABLE();
+  MTX_EXIT();
   lastError = ERR_DISK_ERR;
   return 1;
 }
@@ -512,6 +536,7 @@ SD_Error SD_WriteMultiBlocks(uint8_t *pBuffer, uint32_t WriteSector, uint16_t Bl
  */
 SD_Error SD_GetCSDRegister(SD_CSD *SD_csd)
 {
+  MTX_ENTER();
 
   SD_Error rvalue = SD_RESPONSE_FAILURE;
   uint8_t CSD_Tab[16];
@@ -705,6 +730,7 @@ SD_Error SD_GetCSDRegister(SD_CSD *SD_csd)
     SD_csd->Reserved4 = 1;
   }
   /*!< Return the response */
+  MTX_EXIT();
   return rvalue;
 }
 
@@ -721,7 +747,7 @@ SD_Error SD_GetCIDRegister(SD_CID *SD_cid)
 {
   SD_Error rvalue = SD_RESPONSE_FAILURE;
   uint8_t CID_Tab[16];
-
+  MTX_ENTER();
 #if 0
     /*!< SD chip select low */
     SD_CS_LOW();
@@ -805,5 +831,6 @@ SD_Error SD_GetCIDRegister(SD_CID *SD_cid)
   SD_cid->Reserved2 = 1;
 
   /*!< Return the reponse */
+  MTX_EXIT();
   return rvalue;
 }

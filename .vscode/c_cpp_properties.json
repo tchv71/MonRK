@@ -5,6 +5,7 @@
             "includePath": [
                 "${workspaceFolder}/**",
                 "${userHome}/.pico-sdk/sdk/2.3.1/**"
+                "${userHome}/.pico-sdk/sdk/2.3.1/**"
             ],
             "forcedInclude": [
                 "${workspaceFolder}/build/generated/pico_base/pico/config_autogen.h",
@@ -23,8 +24,7 @@
             ],
             "cStandard": "c17",
             "cppStandard": "c++14",
-            "intelliSenseMode": "linux-gcc-arm",
-            "configurationProvider": "cmsis-csolution"
+            "intelliSenseMode": "linux-gcc-arm"
         }
     ],
     "version": 4

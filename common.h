@@ -1,18 +1,27 @@
 // SD Controller for Computer "Radio 86RK" / "Apogee BK01"
 // (c) 10-05-2014 vinxru (aleksey.f.morozov@gmail.com)
 
-#ifndef COMMON_H
-#define COMMON_H
+#ifndef COMMON3_H
+#define COMMON3_H
+typedef unsigned int uint;
 
-#include <stdint.h>//<pico.h>
+#include <pico.h>
+#include <pico/platform.h>
+#include <machine/_default_types.h>
+#include <sys/_stdint.h>
 #include <pico/types.h>
 #include <sys/cdefs.h>
 #include <pico/platform/sections.h>
+#include <hardware/address_mapped.h>
+#include <hardware/sync.h>
+#include "pico/lock_core.h"
 #include <pico/sync.h>
 #include <lwip/ip_addr.h>
 
 #define CONST
 #define USE_DMA 1
+//#define KBD_EMU 1
+//#define DMA_TEST 1
 #define USE_ETHERNET 1
 #define USE_SERIAL_DEBUG 1
 
@@ -76,5 +85,4 @@ extern "C" {
     mutex_t *get_sd_mutex();
 #ifdef __cplusplus
 }
-#endif
 #endif

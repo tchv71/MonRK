@@ -35,7 +35,8 @@ CON,PRN,AUX,CLOCK$,NUL,COM1,COM2,COM3,COM4,LPT1,LPT2,LPT3
 
 /* Для наглядности */
 
-#define LD_WORD(ptr) (*(WORD *)(ptr))
+#define LD_WORD(ptr) (*(BYTE *)(ptr)+(*(((BYTE*)(ptr))+1))*256)
+#define LD_WORD2(ptr) (*(WORD *)(ptr))
 #define LD_DWORD(ptr) (*(DWORD *)(ptr))
 
 /* Значения fs_type */
@@ -107,10 +108,11 @@ File fs_secondFile;
 #define BS_FilSysType32 82
 #define MBR_Table 446
 
-//extern RTC_HandleTypeDef hrtc;
-enum {
-  TS_WRT=1,
-  TS_CRT=2
+// extern RTC_HandleTypeDef hrtc;
+enum
+{
+  TS_WRT = 1,
+  TS_CRT = 2
 };
 
 static void fs_set_entry_timestamp(BYTE *entry, BYTE whichTs);
@@ -501,7 +503,7 @@ static BYTE fs_allocCluster(DIS(BYTE freeSpace))
       {
         if (LD_WORD(a) == 0)
         {
-          DIS(if (!freeSpace) {) LD_WORD(a) = (WORD)LAST_CLUSTER; goto founded; DIS( } fs_file.sector++;)
+          DIS(if (!freeSpace) {) LD_WORD2(a) = (WORD)LAST_CLUSTER; goto founded; DIS( } fs_file.sector++;)
         }
         a += 2;
       }
@@ -556,7 +558,7 @@ static BYTE fs_setNextCluster(DWORD cluster)
   {
     a = (WORD *)buf + (BYTE)cluster;
     prev = LD_WORD(a);
-    LD_WORD(a) = (WORD)fs_tmp;
+    LD_WORD2(a) = (WORD)fs_tmp;
   }
   else
   {
@@ -584,8 +586,8 @@ static BYTE fs_setNextCluster(DWORD cluster)
 
 static void fs_setEntryCluster(BYTE *entry, DWORD cluster)
 {
-  LD_WORD(entry + DIR_FstClusLO) = (WORD)(cluster);
-  LD_WORD(entry + DIR_FstClusHI) = (WORD)(cluster >> 16);
+  LD_WORD2(entry + DIR_FstClusLO) = (WORD)(cluster);
+  LD_WORD2(entry + DIR_FstClusHI) = (WORD)(cluster >> 16);
 }
 
 /**************************************************************************
@@ -895,7 +897,7 @@ static BYTE fs_open0_create(BYTE dir)
   memset(allocatedEntry, 0, 32);
   memcpy(allocatedEntry, new_name, 11);
 
-  fs_set_entry_timestamp (allocatedEntry, TS_WRT | TS_CRT);
+  fs_set_entry_timestamp(allocatedEntry, TS_WRT | TS_CRT);
   if (!dir)
   {
     /* Сохраняем описатель на диск */
@@ -1133,17 +1135,16 @@ static void fs_set_entry_timestamp(BYTE *entry, BYTE whichTs)
 	| ((t.tm_year >= 80 ? t.tm_year - 80 : t.tm_year + 20) << 9);
     if (whichTs & TS_WRT)
     {
-      LD_WORD(entry + DIR_WrtTime) = time;
-      LD_WORD(entry + DIR_WrtDate) = date;
+      LD_WORD2(entry + DIR_WrtTime) = time;
+      LD_WORD2(entry + DIR_WrtDate) = date;
     }
     if (whichTs & TS_CRT)
     {
-      LD_WORD(entry + DIR_CrtTime) = time;
-      LD_WORD(entry + DIR_CrtDate) = date;
+      LD_WORD2(entry + DIR_CrtTime) = time;
+      LD_WORD2(entry + DIR_CrtDate) = date;
     }
   }
 }
-
 
 /**************************************************************************
  *  Сохранить длину файла и превый кластер в опистаель                     *
@@ -1166,8 +1167,8 @@ static char fs_saveFileLength()
   LD_DWORD(entry + DIR_FileSize) = fs_file.size;
   fs_setEntryCluster(entry, fs_file.entry_start_cluster);
 
-  fs_set_entry_timestamp (entry, TS_WRT);
-  return sd_writeBuf (fs_file.entry_sector);
+  fs_set_entry_timestamp(entry, TS_WRT);
+  return sd_writeBuf(fs_file.entry_sector);
 }
 
 /**************************************************************************
@@ -1610,7 +1611,7 @@ BYTE fs_gettotal()
  *  Размер файла                                                           *
  **************************************************************************/
 
-BYTE fs_getfilesize()
+BYTE __no_inline_not_in_flash_func(fs_getfilesize)()
 {
 #ifndef FS_DISABLE_CHECK
   if (fs_file.opened != OPENED_FILE)

@@ -22,117 +22,108 @@
 // extern SerialUSB serial;
 
 const uint8_t RXEMPTY = 1; // MASK FOR RX BUFFER EMPTY
-const uint8_t TXFULL = 2;  // MASK FOR TX BUFFER FULL
 
-volatile uint8_t nextValue = 0;           /* pico read-ahead value */
-volatile uint8_t currentStatus = RXEMPTY; /* current status register value */
 
-extern "C" void __not_in_flash_func(updateFifoReadAhead)();
-/*
- * update the value send to the read PIO
- */
-/* inline static */ void __not_in_flash_func(updateFifoReadAhead)()
-{
-    uint32_t readAhead = nextValue;
-    readAhead |= currentStatus << 8;
-    readAhead |= 0xFF << 16; // pin direction
-
-    pio_sm_put(FIFO_PIO, fifoReadSm, readAhead);
-}
-
-static uint8_t streamInBuf[10 * 1024];
-static uint8_t *pStreamInBufEnd;
-static uint8_t *pStreamInBufPtr;
-
-static uint8_t streamOutBuf[1024];
-static uint8_t *pStreamOutBufPtr;
+CircBuffer<10 * 1024> bufIn;
+CircBuffer<1024> bufOut;
 
 static volatile bool bFlushOutBuffer = false;
 static volatile uint8_t outLength = 0xff;
-extern "C" const uint fifoWrite2Sm;
+
+/*
+ * update the value send to the read PIO
+ */
+/* static __force_inline */ bool updateFifoReadAhead()
+{
+    if (bufIn.isEmpty() || pio_sm_is_tx_fifo_full(FIFO_PIO, fifoReadSm))
+        return false;
+
+    uint32_t readAhead = bufIn.getByte(); // nextValue;
+    pio_sm_put(FIFO_PIO, fifoReadSm, readAhead);
+    return true;
+}
 
 /*
  * handle interrupts from the pico<->CPU interface
  */
 void __not_in_flash_func(pio_irq_handler_write)()
 {
-    uint32_t writeVal = DMA_PIO->rxf[fifoWrite2Sm];
+    uint32_t writeVal = pio_sm_get_blocking(DMA_PIO, fifoWrite2Sm);//DMA_PIO->rxf[fifoWrite2Sm];
 
     if ((writeVal & (GPIO_A0_MASK >> PIN_CD7)) == 0) // write val
     {
         uint8_t c = writeVal & 0xff;
-        *pStreamOutBufPtr++ = c;
-        uint8_t pos = pStreamOutBufPtr - streamOutBuf;
+        bufOut.put(c);
+        uint8_t pos = bufOut.getSize();
         if (pos == 2)
             outLength = c + 3;
         if (pos == outLength)
         {
             bFlushOutBuffer = true;
-            // currentStatus |= RXEMPTY;
         }
     }
-    if (pStreamOutBufPtr == streamOutBuf + sizeof(streamOutBuf))
-        currentStatus |= TXFULL;
-    updateFifoReadAhead();
 }
 
-extern "C" const uint dmaRomSm;
-
+#if 0 //ndef KBD_EMU
 volatile uint16_t addr = 0;
 static uint16_t lastAddr = 0;
+static uint16_t lastAddr2 = 0;
 volatile bool bStopRomEmu = false;
+volatile bool bEvent = false;
+#endif
+//volatile uint8_t rowMask = 0xff;
 
-void __not_in_flash_func(pio_irq_handler_rom)()
+const uint8_t PPI_MOUSE_MODE = 0x80;
+const uint8_t PPI_KBD_MODE = 0x8A;
+
+volatile uint8_t kbdMatr[9] = {255,255,255,255,255,255,255,255,255};
+volatile uint8_t portA = 0;
+volatile uint8_t portB = 0xFF;
+volatile uint8_t portC = 0xE0; 
+volatile uint8_t portCtrl = 0x8A; 
+
+uint8_t portASave = portA;
+uint8_t portBSave = portB;
+uint8_t portCSave = portC; 
+
+uint8_t mouseButtons = 0;
+int mouseXAbs = 0;
+int mouseYAbs = 0;
+int mouseXAbsOld = 0;
+int mouseYAbsOld = 0;
+const int mouseDiv = 1;//10;
+//const uint8_t ADDR_SHIFT = 0;
+
+bool bPpiKbdMode = true;
+
+void __no_inline_not_in_flash_func (updateTX)()
 {
-    if (pio_sm_is_rx_fifo_empty(FIFO_PIO, dmaRomSm))
-        return;
-    uint32_t val = pio_sm_get_blocking(FIFO_PIO, dmaRomSm); // FIFO_PIO->rxf[dmaRomSm];
+    pio_sm_clear_fifos(FIFO_PIO, fifoKbdRdSm);
+    if (!bPpiKbdMode)
+    {
+        int diffX = (mouseXAbs - mouseXAbsOld) / mouseDiv;
+        //if (diffX > 127) diffX = 127; else if (diffX<-127) diffX = -127;
+        int diffY = (mouseYAbs - mouseYAbsOld) / mouseDiv; 
+        //if (diffY > 127) diffY = 127; else if (diffY<-127) diffY = -127;
+        portA = diffX;
+        portB = diffY;
+        portC = mouseButtons;
+    }
+    else
+    {
+        portB = 0xff;
+        uint8_t mask = 1;
+        for (uint8_t i = 0; i < 8; ++i)
+        {
+            if (!(portA & mask))
+                portB &= kbdMatr[i];
+            mask = mask << 1;
+        }
+    }
 
-    uint8_t w_addr = (val & (A0_MASK | A1_MASK)) >> PIN_A0;
-    switch (w_addr)
-    {
-    case 1:
-        addr = (val & GPIO_CD_MASK) >> PIN_CD7;
-        break;
-    case 2:
-    {
-        addr |= (val & GPIO_CD_MASK) >> (PIN_CD7 - 8);
-        uint8_t r_val = rom[addr & 0x7f];
-        pio_sm_put(FIFO_PIO, dmaRomSm, 0xFF << 8 | r_val);
-        if (addr == 0x44)
-        {
-            lastAddr = 0x44;
-        }
-        else if (addr == 0x40)
-        {
-            lastAddr = (lastAddr == 0x44) ? 0x40 : 0;
-        }
-        else if (addr == 0)
-        {
-            if (lastAddr == 0x40)
-                bStopRomEmu = true;
-            else
-                lastAddr = 0;
-        }
-    }
-    break;
-    default:
-        break;
-    }
+    pio_sm_put_blocking(FIFO_PIO, fifoKbdRdSm, ((uint32_t)portCtrl << 24) |((uint32_t)portC << 16) | ((uint32_t)portB << 8) | (uint32_t)portA);
 }
-//     1   1   2   2   3   3   0   0
-//     0   0   0   0   0   0   1   1
-// B   _______|_______|_______|_______|_______|_______|
 
-// MODE_ 1 _ 0 _ 1 _ 0 _ 1 _ 0 _ 1 _ 0 _ 1 _ 0 _ 1 _ 0 _
-// RD   |_| |_| |_| |_| |_| |_| |_| |_| |_| |_| |_| |_|
-
-//         1       2       3       -       -
-// D   -------+-------+-------+-------+-------+-------+--
-
-//         0       0       0      1
-// RXE -------+-------+-------+-------+-------+-------+--
-//
 
 void __not_in_flash_func(pio_irq_handler_read)()
 {
@@ -239,13 +230,13 @@ static void set_clock_khz(void)
 }
 /* Network */
 static wiz_NetInfo g_net_info =
-{
-    .mac = {0x00, 0x08, 0xDC, 0x12, 0x34, 0x56}, // MAC address
-    .ip = {192, 168, 31, 250},                   // IP address
-    .sn = {255, 255, 255, 0},                    // Subnet Mask
-    .gw = {192, 168, 31, 1},                     // Gateway
-    .dns = {192, 168, 31, 1},                    // DNS server
-    .dhcp = NETINFO_STATIC                       // DHCP enable/disable
+    {
+        .mac = {0x00, 0x08, 0xDC, 0x12, 0x34, 0x56}, // MAC address
+        .ip = {192, 168, 31, 250},                   // IP address
+        .sn = {255, 255, 255, 0},                    // Subnet Mask
+        .gw = {192, 168, 31, 1},                     // Gateway
+        .dns = {192, 168, 31, 1},                    // DNS server
+        .dhcp = NETINFO_STATIC                       // DHCP enable/disable
 };
 #else
 static struct NetInfo
@@ -279,7 +270,7 @@ const uint16_t SOCKET_PORT = 1243;
 static uint8_t g_sntp_buf[ETHERNET_BUF_MAX_SIZE] = {
     0,
 };
-static uint8_t g_sntp_server_ip[4] = {216, 239, 35, 0}; // time.google.com
+static uint8_t g_sntp_server_ip[4] = {216, 239, 35, 8}; // time.google.com
 
 /* Timer */
 static volatile uint32_t g_msec_cnt = 0;
@@ -603,10 +594,10 @@ void networkInit()
 
     if (retval != 1)
     {
-        //printf(" SNTP failed : %d\n", retval);
+        // printf(" SNTP failed : %d\n", retval);
 
-        while (1)
-            ;
+        // while (1)
+        //     ;
     }
 
     //printf(" %d-%d-%d, %d:%d:%d\n", time.yy, time.mo, time.dd, time.hh, time.mm, time.ss);
@@ -623,7 +614,7 @@ void networkInit()
     RTC_DateTypeDef sDate;
     toRTC_Date(&t, &sDate);
     t.dotw = Calendar_GetDayWeek(sDate);
-     // Start the RTC
+    // Start the RTC
     rtc_init();
     rtc_set_datetime(&t);
 #endif
@@ -633,9 +624,11 @@ void networkInit()
 #endif
     /* Get network information */
     // print_network_information(g_net_info);
-    //multicore_fifo_push_blocking(0);
-    //multicore_fifo_pop_blocking();
 }
+
+// const uint16_t DATA_BUF_SIZE = sizeof(streamInBuf);
+bool bSockEstablished = false;
+bool bSerialEstablished = false;
 
 class SerialUSB
 {
@@ -682,17 +675,19 @@ public:
     }
 } serial;
 
-void loop()
+void __not_in_flash_func(loop)()
 {
-    //if (!sntp_done)
-    //    sntp_process();
+    while (updateFifoReadAhead())
+        ;
 #if USE_ETHERNET
-    uint8_t retval;
-    // mutex_enter_blocking(get_sd_mutex());
-    /* Run FTP server */
-    if ((retval = ftpd_run(g_ftp_buf)) < 0)
+    if (MTX_TRY_ENTER())
     {
-        // printf(" FTP server error : %d\n", retval);
+        uint8_t retval;
+        // mutex_enter_blocking(get_sd_mutex());
+        /* Run FTP server */
+        if ((retval = ftpd_run(g_ftp_buf)) < 0)
+        {
+            // printf(" FTP server error : %d\n", retval);
 
         while (1)
             ;
@@ -701,9 +696,18 @@ void loop()
     if ((retval = ftpd_cpm_run(g_ftp_buf_cpm)) < 0)
     {
         //printf(" FTP server error : %d\n", retval);
+            while (1)
+                ;
+        }
+        // mutex_exit(get_sd_mutex());
+        if ((retval = ftpd_cpm_run(g_ftp_buf_cpm)) < 0)
+        {
+            // printf(" FTP server error : %d\n", retval);
 
-        while (1)
-            ;
+            while (1)
+                ;
+        }
+        MTX_EXIT();
     }
 #endif
     static uint8_t res;
@@ -725,33 +729,30 @@ void loop()
     sleep_ms(10);
 #endif
 #endif
-#if USE_SERIAL_DEBUG
-    if (!bSockEstablished && serial.available() && ((currentStatus & TXFULL) == 0) /* && pStreamInBufPtr == pStreamInBufEnd */)
+#ifdef USE_SERIAL_DEBUG
+    if (!bSockEstablished && serial.available() /* && ((currentStatus & TXFULL) == 0) */ /* && pStreamInBufPtr == pStreamInBufEnd */)
     {
-        if (pStreamInBufEnd == pStreamInBufPtr)
-            pStreamInBufEnd = pStreamInBufPtr = streamInBuf;
-        while (serial.available() && pStreamInBufEnd != streamInBuf + sizeof(streamInBuf))
+        bSerialEstablished = true;
+        while (serial.available())
         {
-            *pStreamInBufEnd++ = serial.read();
+            bufIn.put(serial.read());
         }
-        //uint32_t ints = save_and_disable_interrupts();
-        //  if (currentStatus & RXEMPTY)
-        //      pio_sm_clear_fifos(FIFO_PIO, fifoReadSm);
-        nextValue = *pStreamInBufPtr++;
-        currentStatus &= ~RXEMPTY;
         outLength = 0xFF;
-        //restore_interrupts_from_disabled(ints);
-        //updateFifoReadAhead();
     }
 
-    if ((pStreamOutBufPtr == streamOutBuf + sizeof(streamOutBuf) || (bFlushOutBuffer && pStreamOutBufPtr != streamOutBuf)) /* && serial.availableForWrite() */)
+#endif
+    if (bFlushOutBuffer && bufOut.getSize() > 0)
     {
-        currentStatus |= TXFULL /*  | RXEMPTY */;
         uint16_t len;
-        if (!bSockEstablished)
+        if (!bSockEstablished && !bSerialEstablished)
         {
-            serial.write(streamOutBuf, pStreamOutBufPtr - streamOutBuf);
+            bufOut.clear();
+        }
+        else if (!bSockEstablished)
+        {
+            serial.write(bufOut.getPtr(), bufOut.getSize());
             serial.flush();
+            bufOut.setCurToEnd();
         }
 #if USE_ETHERNET
         else if (bSockEstablished)
@@ -761,10 +762,6 @@ void loop()
         else
             return;
 #endif
-        pStreamOutBufPtr = streamOutBuf;
-        currentStatus &= ~TXFULL;
         bFlushOutBuffer = false;
-        updateFifoReadAhead();
     }
-#endif
 }

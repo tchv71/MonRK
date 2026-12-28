@@ -731,26 +731,32 @@ static int processFtpCmd(char *dbuf)
 		printf("returned size: %d\r\n", size);
 		printf("%s\r\n", dbuf);
 #endif
-		size = (int)strlen(dbuf);
-		char *pData = dbuf;
-		while (size > 0)
-		{
-			int sent = send(DATA_SOCK_CPM, pData, size);
-			if (sent < 0)
+			size = (int)strlen(dbuf);
+			if (size ==0)
 			{
-				close(DATA_SOCK_CPM);
-				size = sprintf(dbuf, "550 Failed to transfer\"%s\"\r\n", ftp.workingdir);
-				send(CTRL_SOCK_CPM, dbuf, size);
-				break;
+				strcpy(dbuf, " ");
+				size = (int)strlen(dbuf);
 			}
-			size -= sent;
-			pData += sent;
-		}
-		ftp.current_cmd = NO_CMD;
-		close(DATA_SOCK_CPM);
-		size = sprintf(dbuf, "226 Successfully transferred \"%s\"\r\n", ftp.workingdir);
-		send(CTRL_SOCK_CPM, dbuf, size);
-		break;
+			char* pData = dbuf;
+			while (size > 0)
+			{
+				int sent = send(DATA_SOCK_CPM, pData, size);
+				if (sent < 0)
+				{
+					close(DATA_SOCK_CPM);
+					size = sprintf(dbuf, "550 Failed to transfer\"%s\"\r\n", ftp.workingdir);
+					send(CTRL_SOCK_CPM, dbuf, size);
+					break;
+				}
+				size -= sent;
+				pData += sent;
+			}
+			ftp.current_cmd = NO_CMD;
+			close(DATA_SOCK_CPM);
+			size = sprintf(dbuf, "226 Successfully transferred \"%s\"\r\n", ftp.workingdir);
+			send(CTRL_SOCK_CPM, dbuf, size);
+			//fs_swap();	
+			break;
 
 	case RETR_CMD:
 	{
@@ -774,47 +780,50 @@ static int processFtpCmd(char *dbuf)
 				int res;
 				char fbuf[4096];
 
-				while ((res = cpmRead(&file, fbuf, sizeof(fbuf))) > 0)
-				{
-					int remain = res;
-					char *ptr = fbuf;
-					while (remain > 0)
+					while ((res = cpmRead(&file, fbuf, sizeof(fbuf))) > 0)
 					{
-						int sent = send(DATA_SOCK_CPM, ptr, remain);
-						if (sent < 0)
+						int remain = res;
+						char *ptr = fbuf;
+						while (remain > 0)
 						{
-							res = sent;
-							return -1;
+							int sent = send(DATA_SOCK_CPM, ptr, remain);
+							if (sent < 0)
+							{
+								res = sent;
+								return -1;
+							}
+							remain -= sent;
+							ptr += sent;
 						}
-						remain -= sent;
-						ptr += sent;
 					}
 				}
+				cpmClose(&file);
 			}
-			cpmClose(&file);
+			ftp.current_cmd = NO_CMD;
+			close(DATA_SOCK_CPM);
+			size = sprintf(dbuf, "226 Successfully transferred \"%s\"\r\n", ftp.filename);
+			send(CTRL_SOCK_CPM, dbuf, size);
+			//fs_swap();
+
 		}
-		ftp.current_cmd = NO_CMD;
-		close(DATA_SOCK_CPM);
-		size = sprintf(dbuf, "226 Successfully transferred \"%s\"\r\n", ftp.filename);
-		send(CTRL_SOCK_CPM, dbuf, size);
-	}
-	break;
+		break;
 
 	case STOR_CMD:
 	{
 #if defined(_FTP_DEBUG_)
 		printf("filename to store : %s %d\r\n", ftp.filename, (int)strlen(ftp.filename));
 #endif
-		unmount_drive();
-		mount_drive();
-		char cpmname[2 + 8 + 1 + 3 + 1]; /* 00foobarxy.zzy\0 */
-		toCpmName(cpmname, ftp.filename);
-		cpmUnlink(&root, cpmname);
-		struct cpmInode ino;
-		ftp.fr = cpmCreat(&root, cpmname, &ino, 0666); // f_open(&(ftp.fil), (const char *)ftp.filename, FA_CREATE_ALWAYS | FA_WRITE);
-		// print_filedsc(&(ftp.fil));
-		if (ftp.fr == FR_OK)
-		{
+			//fs_swap();
+			unmount_drive();
+			mount_drive();
+			char cpmname[2 + 8 + 1 + 3 + 1]; /* 00foobarxy.zzy\0 */
+			toCpmName(cpmname, ftp.filename);
+			cpmUnlink(&root, cpmname);
+			static struct cpmInode ino;
+			ftp.fr = cpmCreat(&root, cpmname, &ino, 0666); // f_open(&(ftp.fil), (const char *)ftp.filename, FA_CREATE_ALWAYS | FA_WRITE);
+			// print_filedsc(&(ftp.fil));
+			if (ftp.fr == FR_OK)
+			{
 #if defined(_FTP_DEBUG_)
 			printf("f_open return FR_OK\r\n");
 #endif
@@ -883,12 +892,12 @@ static int processFtpCmd(char *dbuf)
 #if defined(_FTP_DEBUG_)
 			printf("\r\nFile write finished\r\n");
 #endif
-			ftp.fr = cpmClose(&file); // f_close(&(ftp.fil));
-			int nRes = cpmSync(&drive);
-			// unmount_drive();
-		}
-		else
-		{
+				ftp.fr = cpmClose(&file); // f_close(&(ftp.fil));
+				int nRes = cpmSync(&drive);
+				unmount_drive();
+			}
+			else
+			{
 #if defined(_FTP_DEBUG_)
 			printf("File Open Error: %d\r\n", ftp.fr);
 #endif
@@ -1146,11 +1155,14 @@ long ftpd_cpm_run(uint8_t* dbuf)
 void toCpmName(char cpmname[15], const char* filename)
 {
 	strcpy(cpmname, "00");
-	const char* pDot = strchr(filename, '.');
-	int len = pDot ? pDot - filename : strlen(filename);
+	char fname[13];
+	char *fname2 = strrchr(filename, '/') + 1;
+	strcpy(fname, fname2);
+	char* pDot = strchr(fname, '.');
+	int len = pDot ? pDot - fname : strlen(fname);
 	if (len>8)
 		len = 8;
-	strncpy(cpmname + 2, filename, len);
+	strncpy(cpmname + 2, fname, len);
 	cpmname[2 + len] = 0;
 	if (pDot)
 	{
@@ -1440,7 +1452,7 @@ long proc_ftpd_cpm(char* ftp_buf)
 			else
 				sprintf(ftp.filename, "%s/%s", ftp.workingdir, arg);
 			strcpy(buf, ftp.filename[0] == '/' ? ftp.filename + 1 : ftp.filename);
-			slen = get_filesize_cpm("", buf);
+			slen = get_filesize_cpm("", arg/* buf */);
 			if (slen > 0)
 				slen = sprintf(sendbuf, "213 %d\r\n", slen);
 			else

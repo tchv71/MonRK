@@ -36,21 +36,22 @@
 #define ERR_DATETIME 0x50
 #define STA_OK_BLOCK 0x4F
 
-BYTE buf[1024+16];
-BYTE rom[128];
+__attribute__((aligned(4))) BYTE buf[1024+512];
+__attribute__((aligned(4))) BYTE rom[512];
 #define flash
 
 /*******************************************************************************
  * Для удобства                                                                 *
  *******************************************************************************/
-
+#if !USE_DMA
 void recvBin(BYTE *d, WORD l)
 {
   for (; l; --l)
   {
-    *d++ = wrecv();
+    *d++ = recvByte();
   }
 }
+#endif
 
 void recvString()
 {
@@ -58,7 +59,7 @@ void recvString()
   BYTE *p = buf;
   do
   {
-    c = wrecv();
+    c = recvByte();
     if (p != buf + FS_MAXFILE)
       *p++ = c;
     else
@@ -89,13 +90,18 @@ void readInt(char rks)
   WORD readedLength, lengthFromFile;
   BYTE tmp;
   BYTE *wptr;
+  const WORD SEC_LEN = 512;
+
+  // if (readLength == 1024)
+  //   SEC_LEN = readLength;
 
   while (readLength)
   {
     // Расчет длины блока (выравниваем чтение на сектор)
     if (fs_tell())
       return;
-    readedLength = 512 - (fs_tmp % 512);
+    
+    readedLength = SEC_LEN - (fs_tmp % SEC_LEN);
     if (readedLength > readLength)
       readedLength = readLength;
 
@@ -103,7 +109,10 @@ void readInt(char rks)
     readLength -= readedLength;
 
     // Читаем блок
-    if (fs_read0(buf, readedLength))
+    MTX_ENTER();
+    BYTE res = fs_read0(buf, readedLength);
+    MTX_EXIT();
+    if (res)
       return;
 
     // Заголовок RKS файла
@@ -120,8 +129,8 @@ void readInt(char rks)
 
       // Посылаем адрес загрузки
       sendByte(STA_OK_RKS);
-      sendBin(buf, 2);
-#ifndef USE_DMA
+      sendWord(*(WORD*)buf);
+#if !USE_DMA
       sendByte (STA_WAIT);
 #endif
       // Корректируем указатели
@@ -146,12 +155,9 @@ void readInt(char rks)
 
     // Отправляем блок
     sendByte(STA_OK_BLOCK);
-    sendBin((BYTE *)&readedLength, 2);
+    sendWord(readedLength);
 #if USE_DMA
-    sendFlush();
-    sleep_ms(10);
     dma_send(wptr, readedLength);
-    //BYTE i=0;//
 #else
     sendBin (wptr, readedLength);
     sendByte (STA_WAIT);
@@ -160,7 +166,7 @@ void readInt(char rks)
 
   // Если все ОК
   if (!lastError)
-    lastError = STA_OK_READ;
+    sendStart(STA_OK_READ);
 }
 
 /*******************************************************************************
@@ -176,9 +182,6 @@ void cmd_ver()
     flash char *ver = "V1.0 10-05-2014 ";
     sendBinf((BYTE*)ver, 16);
   }
-#if USE_DMA
-  sendFlush();
-#endif
 }
 
 /*******************************************************************************
@@ -188,7 +191,7 @@ void cmd_ver()
 void cmd_boot_exec()
 {
   // Файл по умолчанию
-#ifndef USE_DMA
+#if !USE_DMA
     const char *bootSdbiosRk = "boot/sdbios.rk";
 #else
     const char *bootSdbiosRk = "boot/sdbiosd.rkl";
@@ -197,7 +200,10 @@ void cmd_boot_exec()
       strcpy((char*) buf, /* (const char*) (nCS_GPIO_Port->IDR & nCS_Pin) ?  "boota/sdbios.rk" :  */bootSdbiosRk);
 
   // Открываем файл
-  if (fs_open())
+  MTX_ENTER();
+  BYTE res = fs_open();
+  MTX_EXIT();
+  if (res)
     return;
 
   // Максимальный размер файла
@@ -218,6 +224,7 @@ void cmd_boot_exec()
 void cmd_boot()
 {
   sendStart(STA_WAIT);
+  sendByte(STA_START);
   buf[0] = 0;
   cmd_boot_exec();
 }
@@ -266,8 +273,12 @@ void cmd_find()
   recvString();
 
   // Принимаем макс кол-во элементов
-  recvBin((BYTE *)&n, 2);
+  n = recvWord();
+  //n = 1000;
 
+  // MTX_ENTER();
+  // sleep_ms(100);
+  // MTX_EXIT();
   // Режим передачи и подтверждение
   sendStart(STA_WAIT);
   if (lastError)
@@ -276,20 +287,33 @@ void cmd_find()
   // Открываем папку
   if (buf[0] != ':')
   {
-    if (fs_opendir())
+    MTX_ENTER();
+    BYTE res = fs_opendir();
+    MTX_EXIT();
+    if (res)
       return;
   }
+  // pio_gpio_init(FIFO_PIO, PIN_DIR);
+  // pio_sm_set_pins_with_mask(FIFO_PIO, dmaReadSm, DIR_MASK, DIR_MASK);
+  // pio_sm_set_pindirs_with_mask(FIFO_PIO, dmaReadSm, DIR_MASK, DIR_MASK);
 
   for (; n; --n)
   {
     /* Читаем очередной описатель */
-    if (fs_readdir())
+    MTX_ENTER();
+    BYTE res = fs_readdir();
+    if (res)
+    {
+      MTX_EXIT();
+      lastError = ERR_DISK_ERR;
       return;
+    }
 
     /* Конец */
     if (FS_DIRENTRY[0] == 0)
     {
-      lastError = STA_OK_CMD;
+      MTX_EXIT();
+      sendByte(STA_OK_CMD);
       return;
     }
 
@@ -297,6 +321,7 @@ void cmd_find()
     memcpy(info.fname, FS_DIRENTRY + DIR_Name, 12);
     memcpy(&info.fsize, FS_DIRENTRY + DIR_FileSize, 4);
     memcpy(&info.ftimedate, FS_DIRENTRY + DIR_WrtTime, 4);
+    MTX_EXIT();
     // memcpy(memcpy(memcpy(info.fname, FS_DIRENTRY+DIR_Name, 12, FS_DIRENTRY+DIR_FileSize, 4), FS_DIRENTRY+DIR_WrtTime, 4);
 
     /* Отправляем */
@@ -305,7 +330,7 @@ void cmd_find()
     sendBin ((BYTE*) &info, sizeof(info));
     sendByte (STA_WAIT);
 #else
-    sendFlush();
+    //sendBin ((BYTE*) &info, sizeof(info));
     dma_send((BYTE*) &info, sizeof(info));
 #endif
   }
@@ -323,7 +348,7 @@ void cmd_open()
   BYTE mode;
 
   /* Принимаем режим */
-  mode = wrecv();
+  mode = recvByte();
 
   // Принимаем имя файла
   recvString();
@@ -332,6 +357,7 @@ void cmd_open()
   sendStart(STA_WAIT);
 
   // Открываем/создаем файл/папку
+  MTX_ENTER();
   if (mode == O_SWAP)
   {
     fs_swap();
@@ -352,10 +378,10 @@ void cmd_open()
   {
     lastError = ERR_INVALID_COMMAND;
   }
-
+  MTX_EXIT();
   // Ок
   if (!lastError)
-    lastError = STA_OK_CMD;
+    sendStart(STA_OK_CMD);
 }
 
 /*******************************************************************************
@@ -366,15 +392,19 @@ void cmd_move()
 {
   recvString();
   sendStart(STA_WAIT);
+  MTX_ENTER();
   fs_openany();
+  MTX_EXIT();
   sendStart(STA_OK_WRITE);
   recvStart();
   recvString();
   sendStart(STA_WAIT);
+  MTX_ENTER();
   if (!lastError)
     fs_move0();
+  MTX_EXIT();
   if (!lastError)
-    lastError = STA_OK_CMD;
+    sendStart(STA_OK_CMD);
 }
 
 /*******************************************************************************
@@ -387,44 +417,53 @@ void cmd_lseek()
   DWORD off = 0;
 
   // Принимаем режим и смещение
-  mode = wrecv();
-  recvBin((BYTE *)&off, 4);
+  mode = recvByte();
+  off = recvWord();
+  off |= recvWord() << 16;
 
   // Режим передачи и подтверждение
   sendStart(STA_WAIT);
 
+  MTX_ENTER();
   // Размер файла
   if (mode == 100)
   {
     if (fs_getfilesize())
-      return;
+      goto abort;
   }
 
   // Размер диска
   else if (mode == 101)
   {
     if (fs_gettotal())
-      return;
+      goto abort;
   }
 
   // Свободное место на диске
   else if (mode == 102)
   {
     if (fs_getfree())
-      return;
+      goto abort;
   }
 
   else
   {
     /* Устаналиваем смещение. fs_tmp сохраняется */
     if (fs_lseek(off, mode))
-      return;
+      goto abort;
   }
+  MTX_EXIT();
 
   // Передаем результат
   sendByte(STA_OK_CMD);
-  sendBin((BYTE *)&fs_tmp, 4);
+  //sendBin((BYTE *)&fs_tmp, 4);
+  sendWord(fs_tmp & 0xFFFF);
+  sendWord(fs_tmp >> 16);
   lastError = 0; // На всякий случай, результат уже передан
+  return;
+abort:
+  lastError = ERR_DISK_ERR;
+  MTX_EXIT();
 }
 
 /*******************************************************************************
@@ -436,16 +475,22 @@ void cmd_read()
   DWORD s;
 
   // Длина
-  recvBin((BYTE *)&readLength, 2);
+  readLength = recvWord();
 
   // Режим передачи и подтверждение
   sendStart(STA_WAIT);
 
+  MTX_ENTER();
   // Ограничиваем длину длиной файла
   if (fs_getfilesize())
+  {
+    MTX_EXIT();
     return;
+  }
   s = fs_tmp;
-  if (fs_tell())
+  BYTE res = fs_tell();
+  MTX_EXIT();
+  if (res)
     return;
   s -= fs_tmp;
 
@@ -459,11 +504,10 @@ void cmd_read()
 /*******************************************************************************
  * Записать данные в файл                                                       *
  *******************************************************************************/
-
 void cmd_write()
 {
   // Аргументы
-  recvBin((BYTE *)&fs_wtotal, 2);
+  fs_wtotal = recvWord();
 
   // Ответ
   sendStart(STA_WAIT);
@@ -471,34 +515,40 @@ void cmd_write()
   // Конец файла
   if (fs_wtotal == 0)
   {
+    MTX_ENTER();
     fs_write_eof();
-    lastError = STA_OK_CMD;
+    MTX_EXIT();
+    sendStart(STA_OK_CMD);
     return;
   }
 
   // Запись данных
   do
   {
-    if (fs_write_start())
+    MTX_ENTER();
+    BYTE res = fs_write_start();
+    MTX_EXIT();
+    if (res)
       return;
 
     // Принимаем от компьютера блок данных
     sendByte(STA_OK_WRITE);
-    sendBin((BYTE *)&fs_file_wlen, 2);
+    sendWord(fs_file_wlen);
 #if !USE_DMA
     recvStart();
     recvBin(fs_file_wbuf, fs_file_wlen);
 #else
-    recvStartNoDma();
     dma_receive(fs_file_wbuf, fs_file_wlen);
 #endif
     sendStart(STA_WAIT);
-
-    if (fs_write_end())
+    MTX_ENTER();
+    res = fs_write_end();
+    MTX_EXIT();
+    if (res)
       return;
   } while (fs_wtotal);
 
-  lastError = STA_OK_CMD;
+  sendStart(STA_OK_CMD);
 }
 
 typedef struct
@@ -616,10 +666,10 @@ void cmd_set_date()
 {
   RTC_DateTypeDef sDate={0};
   //recvStart();
-  sDate.WeekDay = wrecv();
-  sDate.Month = wrecv();
-  sDate.Date = wrecv();
-  sDate.Year = wrecv();
+  sDate.WeekDay = recvByte();
+  sDate.Month = recvByte();
+  sDate.Date = recvByte();
+  sDate.Year = recvByte();
   sDate.WeekDay = Calendar_GetDayWeek(sDate);
 
   // Режим передачи и подтверждение
@@ -639,7 +689,7 @@ void cmd_set_date()
     return;
   }
   //send (STA_OK_CMD);
-  lastError = STA_OK_CMD;
+   sendStart(STA_OK_CMD);
 }
 
 /*******************************************************************************
@@ -671,11 +721,11 @@ void cmd_get_time()
 void cmd_set_time()
 {
   RTC_TimeTypeDef sTime={0};
-  sTime.Hours = wrecv();
-  sTime.Minutes = wrecv();
-  sTime.Seconds = wrecv();
-  sTime.SecondFraction = wrecv();
-  sTime.SubSeconds = wrecv();
+  sTime.Hours = recvByte();
+  sTime.Minutes = recvByte();
+  sTime.Seconds = recvByte();
+  sTime.SecondFraction = recvByte();
+  sTime.SubSeconds = recvByte();
   struct tm t;
   if (!aon_timer_get_time_calendar(&t))
   {
@@ -691,15 +741,14 @@ void cmd_set_time()
     return;
   }
   //send (STA_OK_CMD);
-  lastError = STA_OK_CMD;
+  sendStart(STA_OK_CMD);
 }
 
 
 /*******************************************************************************
  * Главная процедура                                                            *
  *******************************************************************************/
-void LedOn();
-void LedOff();
+bool lastLedVal = false;
 
 void error()
 {
@@ -712,21 +761,73 @@ void error()
   }
 }
 
-void LedOff()
+
+struct {
+uint8_t  WRITE_MODE;
+uint8_t  ARG_SELDISK;
+uint16_t ARG_TRACK;
+uint16_t ARG_SECTOR_128;
+} a;
+const uint16_t ARG_SEC_ON_TRK = 80;
+uint16_t ARG_SECTOR_512;
+uint8_t  NEW_COUNT;
+uint8_t  NEW_DISK;
+uint16_t NEW_TRACK;
+uint16_t NEW_SECTOR;
+int8_t   BUFFER_DISK = -1;
+uint16_t BUFFER_TRACK;
+uint16_t BUFFER_SECTOR;
+BYTE BUFFER[512];
+
+bool BUFFER_CHANGED = false;
+
+void cmd_bios_home()
+{
+  a.ARG_TRACK = 0;
+}
+
+void cmd_bios_sel_dsk()
+{
+  a.ARG_SELDISK = recvByte();
+}
+
+void cmd_bios_set_trk()
+{
+  a.ARG_TRACK = recvWord();
+}
+
+void  cmd_bios_set_sect()
+{
+  a.ARG_SECTOR_128 = recvByte();
+}
+
+bool OpenDiskImage()
+{
+  if (BUFFER_DISK != a.ARG_SELDISK)
+  {
+    char fname[] = "CPM/A.KDI";
+    fname[4] = 'A' + a.ARG_SELDISK;
+    strcpy(buf, fname);
+    if (fs_open() != 0)
+      return false;
+    BUFFER_DISK = a.ARG_SELDISK;
+  }
+  return true;
+}
+
+
+bool DiskSeek()
 {
   // Гасим светодиод
-  //gpio_put(LED, 0);
-  //cyw43_arch_gpio_put(0, 0);
+  gpio_put(LED, 0);
 }
 
 void LedOn()
 {
   // Зажигаем светодиод
-  //gpio_put(LED, 1);
-  //cyw43_arch_gpio_put(0, 1);
+  gpio_put(LED, 1);
 }
 
-WORD rom_size;
 
 BYTE RkSd_Loop()
 {
@@ -746,14 +847,15 @@ BYTE RkSd_Loop()
     {
       sendByte(STA_OK_DISK);
       recvStart();
-      c = wrecv();
+      c = recvByte();
       // Зажигаем светодиод
       LedOn();
 
       // Сбрасываем ошибку
       lastError = 0;
 
-      mutex_enter_blocking(get_sd_mutex());
+      //MTX_ENTER();
+
       // Принимаем аргументы
       switch (c)
       {
@@ -787,6 +889,25 @@ BYTE RkSd_Loop()
       case 9:
         LedOff();
         return 0;
+      case CMD_BIOS_HOME:
+        cmd_bios_home();
+        break;
+      case CMD_BIOS_SEL_DSK:
+        cmd_bios_sel_dsk();
+        break;
+      case CMD_BIOS_SET_TRK:
+        cmd_bios_set_trk();
+        break;
+      case CMD_BIOS_SET_SECT:
+        cmd_bios_set_sect();
+        break;
+      case CMD_BIOS_RD_RECT:
+        cmd_bios_rd_rect();
+        break;
+       case CMD_BIOS_WR_RECT:
+        cmd_bios_wr_rect();
+        break;
+     
 #if 1
       case 0x2A:
         cmd_get_date();
@@ -805,10 +926,10 @@ BYTE RkSd_Loop()
 #if 1 // def DMA_TEST
         // sendStart(0x45);
         // sendFlush();
-#if 0
+  #if 0
     for (int i=0; i<rom_size; ++i)
       rom[i] = (i%2 == 0) ? 0 : 0xFE;
-#endif
+  #endif
         while (1)
         {
           dma_send(rom, rom_size);
@@ -822,16 +943,19 @@ BYTE RkSd_Loop()
       default:
         lastError = ERR_INVALID_COMMAND;
       }
+      //MTX_EXIT();
 
       // Вывод ошибки
-      if (lastError && c != STA_START) 
+      if (lastError && c != STA_START)
+      {
+        // if (lastError!=ERR_FILE_EXISTS)
+        //   panic("error");
         sendStart(lastError);
-#if USE_DMA
-      sendFlush();
-#endif
+      } 
     }
+#endif
 
-#if !USE_DMA
+#if 0// !USE_DMA
     // Порт работает на выход
     wait();
     DATA_OUT();
@@ -839,14 +963,18 @@ BYTE RkSd_Loop()
 
     // Гасим светодиод
     LedOff();
-    mutex_exit(get_sd_mutex());
     return 1;
   }
 }
 
+#ifdef USE_DMA
+
+static inline void WRITE_DATA(BYTE c)
+{
+  gpio_put_masked(GPIO_CD_MASK, ((uint32_t)c) << GPIO_CD7);
+}
 //const uint dmaReadSm = 0;
 const uint dmaWriteSm = 0;
-const uint dmaRomSm = 1;
 const uint dmaReadSm = 1;
 const uint fifoReadSm = 0;
 const uint fifoWrite2Sm = 1;
@@ -854,44 +982,62 @@ extern int res;
 //extern const uint fifoWriteSm;
 extern const uint fifoReadSm;
 #define INTS_OFF 0
+
+void __not_in_flash_func(dma_send64)(BYTE *ptr, WORD* pLen);
+
 void __not_in_flash_func(dma_send)(BYTE *ptr, WORD len)
 {
+  do
+  {
+    dma_send64(ptr, &len);
+    ptr += 32;
+  } while (len);
+}
+
+void __not_in_flash_func(dma_send64)(BYTE *ptr, WORD* pLen)
+{
 #if 1
-  gpio_init(PIN_DRQ);
-  gpio_put(PIN_DRQ, 1);
-  gpio_set_dir(PIN_DRQ, GPIO_OUT);
-  pio_gpio_init(FIFO_PIO, PIN_DIR);
+  gpio_init(DRQ);
+  gpio_put(DRQ, 1);
+  gpio_set_dir(DRQ, GPIO_OUT);
+  pio_gpio_init(FIFO_PIO, DIR);
 #if INTS_OFF
   uint32_t ints = save_and_disable_interrupts();
 #endif
+  uint32_t loopCnt = 32;
   do
   {
-    pio_sm_put_blocking(FIFO_PIO, dmaReadSm, *ptr++ | (0xFF << 8));
-  } while (--len);
+    pio_sm_put_blocking(FIFO_PIO, dmaReadSm, (*ptr++) | (0xFF << 8));
+  } while (--(*pLen) && --loopCnt);
 #if INTS_OFF
   restore_interrupts(ints);
 #endif
   while (!pio_sm_is_tx_fifo_empty(FIFO_PIO, dmaReadSm)) ;
-  while (gpio_get(PIN_nDACK) != 0) ;
-  gpio_put(PIN_DRQ, 0);
+  while (gpio_get(nDACK) != 0) ;
+  gpio_put(DRQ, 0);
 #else
-  gpio_init(PIN_DRQ);
-  gpio_put(PIN_DRQ, 1);
-  gpio_set_dir(PIN_DRQ, GPIO_OUT);
+  gpio_init(DRQ);
+  gpio_put(DRQ, 1);
+  gpio_set_dir(DRQ, GPIO_OUT);
   uint32_t ints = save_and_disable_interrupts();
   do
   {
     DATA_IN();
-    while (gpio_get_all() & (nIOR_MASK | nDACK_MASK))
+    while (gpio_get_all() & (nIOR_MASK/*  | nDACK_MASK */))
       ;
     DATA_OUT();
     WRITE_DATA(*ptr++); // PORTD = *ptr++;
     while (gpio_get(nIOR) == 0)
       ;
   } while (--len);
-  gpio_put(PIN_DRQ, 0);
+  gpio_put(DRQ, 0);
   restore_interrupts(ints);
 #endif
+}
+
+static inline BYTE READ_DATA()
+{
+  return (gpio_get_all() & GPIO_CD_MASK) >> GPIO_CD7;
 }
 
 void __not_in_flash_func(dma_receive)(BYTE *ptr, WORD len)
@@ -911,10 +1057,10 @@ void __not_in_flash_func(dma_receive)(BYTE *ptr, WORD len)
 #if INTS_OFF
   restore_interrupts(ints);
 #endif
-  gpio_put(PIN_DRQ, 0);
+  gpio_put(DRQ, 0);
   #else
   DATA_IN();
-  gpio_put(PIN_DRQ, 1);
+  gpio_put(DRQ, 1);
   uint32_t ints = save_and_disable_interrupts();
   do
   {
@@ -924,110 +1070,21 @@ void __not_in_flash_func(dma_receive)(BYTE *ptr, WORD len)
       ;
     *ptr++ = READ_DATA();
   } while (--len);
-  gpio_put(PIN_DRQ, 0);
+  gpio_put(DRQ, 0);
   restore_interrupts(ints);
 #endif
 }
-#if USE_DMA
-
-static inline void WRITE_DATA(BYTE c)
-{
-  gpio_put_masked(GPIO_CD_MASK, ((uint32_t)c) << PIN_CD7);
-}
-
-static inline BYTE READ_DATA()
-{
-  return (gpio_get_all() & GPIO_CD_MASK) >> PIN_CD7;
-}
-
-#else // !USE_DMA
-static inline void WRITE_DATA(BYTE c)
-{
-  uint32_t val;
-  do
-  {
-    val = gpio_get_all();
-  }
-  while ((val & (nCS2_MASK | nRD_MASK))!=0);   
-  gpio_set_dir_out_masked(GPIO_CD_MASK);
-  gpio_put_masked(GPIO_CD_MASK, ((uint32_t)c) << PIN_CD7);
-  do
-  {
-    val = gpio_get_all();
-  }
-  while ((val & (nCS2_MASK | nRD_MASK))==0);   
-  gpio_set_dir_in_masked(GPIO_CD_MASK);
-}
-
-uint8_t v55_buf[4] = {0,0,0,0};
-
-static __force_inline uint16_t __not_in_flash_func(READ_ADDR)()
-{
-  return *(uint16_t*)&v55_buf[1];// | (((uint32_t)v55_buf[2]) << 8);
-}
-
-bool bDir = false;
-
-static __force_inline void __not_in_flash_func(WAIT_RW_BYTE)()
-{
-  uint32_t val;
-  do
-  {
-    val = gpio_get_all();
-  } while ((val & nCS2_MASK) !=0/*  || (val & (nWR_MASK | nRD_MASK)) == (nWR_MASK | nRD_MASK) */);
-  uint8_t addr = (val & (A0_MASK | A1_MASK)) >> PIN_A0;
-  if ((val & nRD_MASK) == 0)
-  {
-    //gpio_put_masked(GPIO_CD_MASK, ((uint32_t)v55_buf[addr]) << PIN_CD7);
-    //gpio_set_dir_out_masked(GPIO_CD_MASK);
-    pio_sm_set_pins_with_mask(FIFO_PIO, fifoReadSm, ((uint32_t)v55_buf[addr]) << PIN_CD7, GPIO_CD_MASK);
-    //pio_sm_set_pindirs_with_mask(FIFO_PIO, fifoReadSm, DIR_MASK, DIR_MASK);
-    pio_sm_set_consecutive_pindirs(FIFO_PIO, fifoReadSm, PIN_CD7, 8, true);
-    gpio_put(PIN_DIR, bDir = !bDir);
-    //gpio_put_masked(GPIO_CD_MASK, ((uint32_t)v) << PIN_CD7);
-    do
-    {
-      val = gpio_get_all();
-    } while ((val & (nCS2_MASK/*  | nRD_MASK */)) == 0);
-    // gpio_put_masked(GPIO_CD_MASK, ((uint32_t)v) << PIN_CD7);
-    // gpio_put_masked(GPIO_CD_MASK, ((uint32_t)v) << PIN_CD7);
-    //gpio_set_dir_in_masked(GPIO_CD_MASK);
-    pio_sm_set_consecutive_pindirs(FIFO_PIO, fifoReadSm, PIN_CD7, 8, false);
-    gpio_put(PIN_DIR, bDir = !bDir);
-  }
-  else
-  {
-    do
-    {
-      val = gpio_get_all();
-    } while ((val & (nCS2_MASK | nWR_MASK)) == 0);
-    uint8_t v = (val & GPIO_CD_MASK) >> PIN_CD7;
-    v55_buf[addr] = v;
-  }
-}
-
 #endif
 
-//void RkSd_main();
-
-void __not_in_flash_func(wait)()
-{
-#if !USE_DMA
-  // Ждем перепад 1->0 A5
-  while ((v55_buf[1] & 0x20) == 0)
-    WAIT_RW_BYTE();
-  while ((v55_buf[1] & 0x20) != 0)
-    WAIT_RW_BYTE();
-  uint32_t addr = READ_ADDR ();
-  if ((addr & 0x3f) == 0)
-    return;
-  //RkSd_main ();
-#endif
-}
 auto_init_mutex(sd_mutex);
-mutex_t* get_sd_mutex()
+recursive_mutex_t sd_mutex2;
+
+extern volatile uint16_t addr;
+extern volatile bool bStopRomEmu;
+
+void __not_in_flash_func(EmulateRom)()
 {
-  return &sd_mutex;
+  while (!bStopRomEmu) ;
 }
 
 extern volatile uint16_t addr;
@@ -1070,21 +1127,22 @@ void __not_in_flash_func(EmulateRom)()
 
 
 int res = 0;
-void main_sd()
+void  __not_in_flash_func(main_sd)()
 {
   DATA_IN();
-  //multicore_fifo_pop_blocking();
+  busy_wait_ms(500);
+  multicore_fifo_pop_blocking();
   LedOn();
   // Пауза, пока не стабилизируется питание
-  /* delay_ms */ //sleep_ms(500);
-
+  //sleep_ms(300);
   // Запуск файловой системы
+  MTX_ENTER();
   if (fs_init())
     error();
-  //multicore_fifo_push_blocking(0);
+  multicore_fifo_push_blocking(0);
   {
     mutex_enter_blocking(&sd_mutex);
-    strcpy((char*)buf, "boot/boot.rk");
+    strcpy(buf, "boot/boot.rk");
     if (fs_open())
       error();
     if (fs_getfilesize())
@@ -1102,26 +1160,14 @@ void main_sd()
 
       // Гасим светодиод
       LedOff();
-#if 0
-    //sendStart(0x45);
-    //sendFlush();
-#if 0
-    for (int i=0; i<rom_size; ++i)
-      rom[i] = (i%2 == 0) ? 0 : 0xFE;
-#endif
-    while (1)
-    {
-      dma_send(rom, rom_size);
-      dma_receive(buf, rom_size);
-      dma_send(buf, rom_size);
-      //static int n = 0;
-      //n = memcmp(buf, rom, rom_size);
     }
-#endif
-    }
-    mutex_exit(&sd_mutex);
+    //mutex_exit(&sd_mutex);
+    MTX_EXIT();
   }
   //while (true) ;
+#if !USE_DMA
+   EmulateRom();
+#endif
 #if !USE_DMA
    EmulateRom();
 #endif

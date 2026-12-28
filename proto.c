@@ -37,13 +37,12 @@ void wait();
 void sendStart(BYTE c)
 {
 #if !USE_DMA
+#if !USE_DMA
   wait ();
   DATA_BUS_OUT();
   WRITE_DATA(c);
 #else
-  dm_mode = DM_SEND;
-  cmd_buf_send_ptr = cmd_buf_send;
-  *cmd_buf_send_ptr++=c;
+  sendByte(c);
 #endif
 }
 
@@ -56,52 +55,162 @@ void recvStartNoDma()
   cmd_buf_recv_ptr = cmd_buf_recv;
 }
 WORD l;
+#if USE_DMA
+#define recvStartNoDma()
+
+#else
+extern volatile bool bEvent;
+void  inline __time_critical_func(wait)()
+{
+#if 1
+  //MTX_ENTER();
+  // Ждем перепад 1->0 A5
+  while ((v55_buf[1] & 0x20) == 0)
+    WAIT_RW_BYTE();
+  while ((v55_buf[1] & 0x20) != 0)
+    WAIT_RW_BYTE();
+  //MTX_EXIT();
+#else
+  do
+  {
+    __wfe();
+  } while (!bEvent);
+  bEvent = false;
+#endif
+}
 #endif
 
-void recvStart()
+#if !USE_DMA
+void __not_in_flash_func(recvStart)()
 {
 #if !USE_DMA
   wait ();
   DATA_BUS_IN ();
-#else
-  recvStartNoDma();
-  dma_receive((BYTE*)&l, 2);
-  dma_receive(cmd_buf_recv, l);
-#endif
 }
+#else
+#define recvStart()
+#endif
 
-BYTE wrecv()
+BYTE __not_in_flash_func(recvByte)()
 {
 #if !USE_DMA
   wait ();
   return READ_DATA();
 #else
-  return *cmd_buf_recv_ptr++;
+  BYTE c;
+  dma_receive(&c, 1);
+  return c;
 #endif
 }
 
-void sendByte(BYTE c)
+WORD __not_in_flash_func(recvWord)()
+{
+#if !USE_DMA
+  WORD w = wrecv();
+  return w | ((WORD)(wrecv()))<<8;
+#else
+  WORD w;
+  dma_receive((BYTE*)&w, 2);
+  return w;
+#endif
+}
+
+void __not_in_flash_func(sendByte)(BYTE c)
 {
 #if !USE_DMA
   wait ();
   WRITE_DATA(c);
 #else
-  *cmd_buf_send_ptr++=c;
+  static BYTE c1;
+  c1 = c;
+  dma_send(&c1, 1);
 #endif
 }
 
-#if USE_DMA
-WORD lSend;
-void sendFlush()
+void __not_in_flash_func(sendWord)(WORD w)
 {
-  lSend = cmd_buf_send_ptr - cmd_buf_send;
-  BYTE len[2];
-  len[0] = lSend&255;
-  len[1] = lSend>>8;
-  if (lSend == 0)
-    return;
-  dma_send(len, 2);
-  dma_send(cmd_buf_send, lSend);
-  cmd_buf_send_ptr = cmd_buf_send;
-}
+#if !USE_DMA
+  wait ();
+  WRITE_DATA(c);
+#else
+  static WORD w1;
+  w1 = w;
+  dma_send((const BYTE*)&w1, 2);
 #endif
+}
+
+
+#define INTS_OFF 0
+void __not_in_flash_func(dma_send)(const BYTE *ptr, WORD len)
+{
+#if 1
+  gpio_put(PIN_DRQ, 1);
+#if INTS_OFF
+  uint32_t ints = save_and_disable_interrupts();
+#endif
+  uint32_t val;
+  do
+  {
+    val = *ptr++ | (0xFF << 8);
+    pio_sm_put_blocking(FIFO_PIO, dmaReadSm, val);
+  } while (--len);
+#if INTS_OFF
+  restore_interrupts(ints);
+#endif
+  while (!pio_sm_is_tx_fifo_empty(FIFO_PIO, dmaReadSm)) ;
+  while (gpio_get(PIN_nIOR/*PIN_nDACK*/) == 0) ;
+  gpio_put(PIN_DRQ, 0);
+#else
+  gpio_init(PIN_DRQ);
+  gpio_put(PIN_DRQ, 1);
+  gpio_set_dir(PIN_DRQ, GPIO_OUT);
+  uint32_t ints = save_and_disable_interrupts();
+  do
+  {
+    DATA_IN();
+    while (gpio_get_all() & (nIOR_MASK | nDACK_MASK))
+      ;
+    DATA_OUT();
+    WRITE_DATA(*ptr++); // PORTD = *ptr++;
+    while (gpio_get(nIOR) == 0)
+      ;
+  } while (--len);
+  gpio_put(PIN_DRQ, 0);
+  restore_interrupts(ints);
+#endif
+}
+
+void __not_in_flash_func(dma_receive)(BYTE *ptr, WORD len)
+{
+#if 1
+  gpio_put(PIN_DRQ, 1);
+#if INTS_OFF
+  uint32_t ints = save_and_disable_interrupts();
+#endif
+  //uint16_t *ptr1 = (uint16_t*)ptr;
+  //len /= 2;
+  do
+  {
+    *ptr++ = pio_sm_get_blocking(DMA_PIO, dmaWriteSm) & 0xFF;
+  } while (--len);
+#if INTS_OFF
+  restore_interrupts(ints);
+#endif
+  gpio_put(PIN_DRQ, 0);
+  while (gpio_get(PIN_nWR) == 0) ;
+#else
+  DATA_IN();
+  gpio_put(PIN_DRQ, 1);
+  uint32_t ints = save_and_disable_interrupts();
+  do
+  {
+    while (gpio_get_all() & (nIOW_MASK | nDACK_MASK))
+      ;
+    while (gpio_get(nIOW) == 0)
+      ;
+    *ptr++ = READ_DATA();
+  } while (--len);
+  gpio_put(DRQ, 0);
+  restore_interrupts(ints);
+#endif
+}

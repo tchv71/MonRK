@@ -904,13 +904,13 @@ void processFtpCmd(char *dbuf)
 #if defined(_FTP_DEBUG_)
 					printf("#");
 #endif
+					}
+					else
+					{
+						//if (getSn_SR(DATA_SOCK) != SOCK_ESTABLISHED)
+							break;
+					}
 				}
-				else
-				{
-					if (getSn_SR(DATA_SOCK) != SOCK_ESTABLISHED)
-						break;
-				}
-			}
 #if defined(_FTP_DEBUG_)
 			printf("\r\nFile write finished\r\n");
 #endif
@@ -1165,7 +1165,7 @@ uint8_t ftpd_run(uint8_t *dbuf)
 	return 0;
 }
 
-static int strlen_i(const char* arg)
+int strlen_i(const char* arg)
 {
 	return (int)strlen(arg);
 }
@@ -1178,7 +1178,6 @@ int getArg(char* arg)
 		arg[slen - 2] = 0;
 	return slen;
 }
-
 
 char proc_ftpd(char *ftp_buf)
 {
