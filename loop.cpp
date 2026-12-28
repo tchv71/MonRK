@@ -669,7 +669,7 @@ void networkInit()
         return;
     }
 
-#if 0
+  #if 0
     SNTP_init(SOCKET_SNTP, g_sntp_server_ip, TIMEZONE, g_sntp_buf);
     uint8_t retval = 0;
     uint32_t start_ms = millis();
@@ -695,9 +695,9 @@ void networkInit()
     }
 
     //printf(" %d-%d-%d, %d:%d:%d\n", time.yy, time.mo, time.dd, time.hh, time.mm, time.ss);
-#endif
+  #endif
 
-#if 0
+  #if 0
     datetime_t t;
     t.day = time.dd;
     t.year = time.yy;
@@ -711,13 +711,11 @@ void networkInit()
     // Start the RTC
     rtc_init();
     rtc_set_datetime(&t);
-#endif
+  #endif
     ftpd_init(g_net_info.ip);
     ftpd_cpm_init(g_net_info.ip);
 
-#endif
-    /* Get network information */
-    // print_network_information(g_net_info);
+#endif //#if USE_ETHERNET
 }
 
 // const uint16_t DATA_BUF_SIZE = sizeof(streamInBuf);

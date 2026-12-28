@@ -146,20 +146,20 @@ void __not_in_flash_func(dma_send)(const BYTE *ptr, WORD len)
 {
 #if 1
   gpio_put(PIN_DRQ, 1);
-#if INTS_OFF
+  #if INTS_OFF
   uint32_t ints = save_and_disable_interrupts();
-#endif
+  #endif
   uint32_t val;
   do
   {
     val = *ptr++ | (0xFF << 8);
     pio_sm_put_blocking(FIFO_PIO, dmaReadSm, val);
   } while (--len);
-#if INTS_OFF
+  #if INTS_OFF
   restore_interrupts(ints);
-#endif
+  #endif
   while (!pio_sm_is_tx_fifo_empty(FIFO_PIO, dmaReadSm)) ;
-  while (gpio_get(PIN_nIOR/*PIN_nDACK*/) == 0) ;
+  while (gpio_get(PIN_nDACK) == 0) ;
   gpio_put(PIN_DRQ, 0);
 #else
   gpio_init(PIN_DRQ);
@@ -185,18 +185,18 @@ void __not_in_flash_func(dma_receive)(BYTE *ptr, WORD len)
 {
 #if 1
   gpio_put(PIN_DRQ, 1);
-#if INTS_OFF
+  #if INTS_OFF
   uint32_t ints = save_and_disable_interrupts();
-#endif
+  #endif
   //uint16_t *ptr1 = (uint16_t*)ptr;
   //len /= 2;
   do
   {
     *ptr++ = pio_sm_get_blocking(DMA_PIO, dmaWriteSm) & 0xFF;
   } while (--len);
-#if INTS_OFF
+  #if INTS_OFF
   restore_interrupts(ints);
-#endif
+  #endif
   gpio_put(PIN_DRQ, 0);
   while (gpio_get(PIN_nWR) == 0) ;
 #else

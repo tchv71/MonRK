@@ -1144,7 +1144,6 @@ void __not_in_flash_func(dma_send)(const BYTE *ptr, WORD len)
     ptr += 32;
   } while (len);
 }
-#endif
 
 void __not_in_flash_func(dma_send64)(const BYTE *ptr, WORD* pLen)
 {
@@ -1186,6 +1185,7 @@ void __not_in_flash_func(dma_send64)(const BYTE *ptr, WORD* pLen)
   restore_interrupts(ints);
 #endif
 }
+#endif
 
 static inline BYTE READ_DATA()
 {
@@ -1231,7 +1231,7 @@ void __not_in_flash_func(dma_receive)(BYTE *ptr, WORD len)
 #endif
 #endif
 
-auto_init_mutex(sd_mutex);
+//auto_init_mutex(sd_mutex);
 recursive_mutex_t sd_mutex2;
 
 extern volatile uint16_t addr;
@@ -1261,7 +1261,7 @@ void  __not_in_flash_func(main_sd)()
     error();
   multicore_fifo_push_blocking(0);
   {
-    mutex_enter_blocking(&sd_mutex);
+    //mutex_enter_blocking(&sd_mutex);
     strcpy(buf, "boot/boot.rk");
     if (fs_open())
       error();

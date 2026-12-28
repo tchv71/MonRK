@@ -55,7 +55,7 @@ endPart:
 .wrap
 
 .program kbdRead
-.define public PIN_nCS2 2
+.define public PIN_nCS2 1
 .define public PIN_nWR 6
 .side_set 1 opt
 
@@ -82,8 +82,10 @@ s1:
 .wrap
 
 .program kbdWrite
+.define public PIN_nCS2 1
 .define public PIN_nWR 6
 .wrap_target
+  wait 0 gpio PIN_nCS2
   wait 0 gpio PIN_nWR
   wait 1 gpio PIN_nWR
   in pins, 26;14+8+4
@@ -129,7 +131,7 @@ s1:
 
 .program dmaWrite
 .define public nDACK_PIN 5
-.define public nIOW_PIN  6
+.define public nIOW_PIN  2
 
 loop:
   wait 0 gpio nDACK_PIN ; wait for nDACK to go active (low)

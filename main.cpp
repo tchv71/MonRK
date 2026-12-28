@@ -206,7 +206,7 @@ void loadKbdProgram()
     pio_sm_clear_fifos(pio, fifoKbdRdSm);
 
     pio_sm_config kbdConfig = kbdRead_program_get_default_config(kbdReadProgramOffset);
-    sm_config_set_in_pins(&kbdConfig, PIN_A0);
+    sm_config_set_in_pins(&kbdConfig, PIN_A0_28);
     sm_config_set_jmp_pin(&kbdConfig, PIN_nWR);
     sm_config_set_sideset_pin_base(&kbdConfig, PIN_DIR);
     sm_config_set_out_pins(&kbdConfig, PIN_CD7, 8);
@@ -280,7 +280,7 @@ void dmaPioInit()
     if (kbdWriteProgramOffset < 0)
         panic("Failed add kbdWrite_program");
     pio_sm_config kbdConfigWr = kbdWrite_program_get_default_config(kbdWriteProgramOffset);
-    sm_config_set_in_pins(&kbdConfigWr, PIN_A0);
+    sm_config_set_in_pins(&kbdConfigWr, PIN_A0_28);
     sm_config_set_in_shift(&kbdConfigWr, SH_LEFT, false, 32);   // L shift
     sm_config_set_out_shift(&kbdConfigWr, SH_RIGHT, false, 32); // R shift
     sm_config_set_clkdiv(&kbdConfigWr, 1.0f);
@@ -422,11 +422,11 @@ void setup1()
     gpio_init(PIN_nDACK);
     gpio_set_dir(PIN_nDACK, GPIO_IN);
 
-    gpio_init(PIN_nIOR);
-    gpio_set_dir(PIN_nIOR, GPIO_IN);
+    gpio_init(PIN_nIORD);
+    gpio_set_dir(PIN_nIORD, GPIO_IN);
 
-    gpio_init(PIN_nIOW);
-    gpio_set_dir(PIN_nIOW, GPIO_IN);
+    gpio_init(PIN_nIOWR);
+    gpio_set_dir(PIN_nIOWR, GPIO_IN);
 
     // gpio_init(25);
     // gpio_set_dir(25, GPIO_OUT);
