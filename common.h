@@ -1,8 +1,7 @@
 // SD Controller for Computer "Radio 86RK" / "Apogee BK01"
 // (c) 10-05-2014 vinxru (aleksey.f.morozov@gmail.com)
 
-#ifndef COMMON3_H
-#define COMMON3_H
+#pragma once
 typedef unsigned int uint;
 
 #include <pico.h>
@@ -34,30 +33,6 @@ enum
 }; 
 #define _SPI spi1
 #define BAUD (1000*1000)
-#define PIN_DRQ   4
-#define PIN_nDACK 5
-#define PIN_nIOW  6
-#define PIN_nIOR  7
-#define PIN_DIR   8
-#define PIN_LED   25
-
-#define PIN_A0 0
-#define PIN_A1 1
-#define PIN_nCS2 2
-#define PIN_nWR PIN_nIOW
-#define PIN_nRD PIN_nIOR
-
-#define A0_MASK   (1 << PIN_A0)
-#define A1_MASK   (1 << PIN_A1)
-#define nCS2_MASK (1 << PIN_nCS2)
-#define nWR_MASK  (1 << PIN_nWR)
-#define nRD_MASK  (1 << PIN_nRD)
-
-#define DRQ_MASK   (1 << PIN_DRQ)
-#define nDACK_MASK (1 << PIN_nDACK)
-#define nIOW_MASK  (1 << PIN_nIOW)
-#define nIOR_MASK  (1 << PIN_nIOR)
-#define DIR_MASK   (1 << PIN_DIR)
 
 typedef uint8_t   BYTE;
 typedef uint16_t  WORD;
@@ -79,10 +54,31 @@ typedef struct TCP_SERVER_T_
 } TCP_SERVER_T;
 
 
+extern recursive_mutex_t sd_mutex2;
+#define get_sd_mutex() &sd_mutex2
+#define MTX_ENTER() recursive_mutex_enter_blocking(&sd_mutex2)
+#define MTX_TRY_ENTER() recursive_mutex_try_enter(&sd_mutex2, NULL)
+#define MTX_EXIT() recursive_mutex_exit(&sd_mutex2)
+
+extern bool bKbdEmu;
+extern bool lastLedVal;
+
+#define LedUpdate() gpio_put(PIN_LED, lastLedVal^(!bKbdEmu))  
+#define Led(value)  lastLedVal = value; LedUpdate()
+#define LedOff() Led(false)
+#define LedOn()  Led(true)
+
+#define dmaWriteSm 0
+#define fifoKbdRdSm 2
+#define dmaReadSm  1
+#define fifoReadSm 0
+#define fifoWrite2Sm 1
+#define dmaKbdWrSm 3
+
 #ifdef __cplusplus
 extern "C" {
 #endif
-    mutex_t *get_sd_mutex();
+void  updateTX();
 #ifdef __cplusplus
 }
 #endif

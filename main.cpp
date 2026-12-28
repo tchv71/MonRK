@@ -25,7 +25,7 @@ extern "C" {
 #include "tusb.h"
 #include "scancode_rk.h"
 #include "ws2812.h"
-#include "init.h"
+//#include "init.h"
 #include "hardware/structs/ioqspi.h"
 //#include "hardware/structs/sio.h"
 
@@ -193,7 +193,8 @@ void fifoPioInit()
  * FIFO pio for read-like programs
  * DMA pio for write-like due to the same used pins
  */
-extern void __not_in_flash_func(updateTX)();
+
+
 void loadKbdProgram()
 {
     pio_sm_claim(FIFO_PIO, fifoKbdRdSm);
@@ -453,6 +454,7 @@ extern void fifoPioInit();
 void setupFifoGpio();
 extern void networkInit();
 
+/*
 void setup()
 {
     gpio_init_mask(GPIO_CD_MASK | GPIO_CSW_MASK | GPIO_CSR_MASK | GPIO_A0_MASK);
@@ -468,11 +470,230 @@ void setup()
     networkInit();
 #endif
 }
+*/
+
+extern void fifoPioInit();
+void setupFifoGpio();
+extern void networkInit();
+
 
 #define PICO_CLOCK_PLL 1260000000
 #define PICO_CLOCK_PLL_DIV1 5
 #define PICO_CLOCK_PLL_DIV2 1
+
+///////////////////////////////////////////////////////////////////////////////////////////////
+//------------------------------------------------------------------------------
+uint8_t type_hid = 0;
+//------------------------------------------------------------------------------
+// void mouse(uint8_t const *report, uint16_t len )
+void mouse(hid_mouse_report_t const *report, uint16_t len)
+{
+  // debug_print("B=%02X X=%02d Y=%02d #1F=%02X        %02X\r\n", mouse_b, mouse_x, mouse_y, joy_k ,type_hid );
+}
+//------------------------------------------------------------------
+
+/*
+ * Your mouse's polling rate.
+ * If you don't know what yours is, follow this link:
+ * https://wiki.archlinux.org/index.php/Mouse_polling_rate
+ */
+#define POLLING_RATE 125
+
+/*
+ * This should be your desired acceleration. It needs to end with an f.
+ * For example, setting this to "0.1f" should be equal to
+ * cl_mouseaccel 0.1 in Quake.
+ */
+#define ACCELERATION 0.2f
+
+#define SENSITIVITY 1.0f
+#define SENS_CAP 0.0f
+#define OFFSET 0.0f
+#define PRE_SCALE_X 1.0f
+#define PRE_SCALE_Y 1.0f
+#define POST_SCALE_X 1.0f
+#define POST_SCALE_Y 1.0f
+#define SPEED_CAP 0.0f
+
+
+
+static inline int Leet_round(float x)
+{
+	if (x >= 0) {
+		return (int)(x + 0.5f);
+	} else {
+		return (int)(x - 0.5f);
+	}
+}
+
+// What do we have here? Code from Quake 3, which is also GPL.
+// https://en.wikipedia.org/wiki/Fast_inverse_square_root
+// Copyright (C) 1999-2005 Id Software, Inc.
+static inline float Q_sqrt(float number)
+{
+	long i;
+	float x2, y;
+	const float threehalfs = 1.5F;
+
+	x2 = number * 0.5F;
+	y  = number;
+	i  = * ( long * ) &y;                       // evil floating point bit level hacking
+	i  = 0x5f3759df - ( i >> 1 );               // what the fuck?
+	y  = * ( float * ) &i;
+	y  = y * ( threehalfs - ( x2 * y * y ) );   // 1st iteration
+//	y  = y * ( threehalfs - ( x2 * y * y ) );   // 2nd iteration, this can be removed
+
+	return 1 / y;
+}
+
+
+static void __noinline process_mouse_report(hid_mouse_report_t const * report)
+{
+	static hid_mouse_report_t prev_report = { 0 };
+
+	// Mouse position.
+	//printf("Mouse: (%d %d %d)", report->x, report->y, report->wheel);
+	// acceleration happens here
+	float delta_x = report->x * PRE_SCALE_X;
+	float delta_y = report->y * PRE_SCALE_Y;
+
+#if 1
+	float ms = 1000.0f / POLLING_RATE;
+	float accel_sens = SENSITIVITY;
+	float rate = Q_sqrt(delta_x * delta_x + delta_y * delta_y);
+	static float carry_x = 0.0f;
+	static float carry_y = 0.0f;
+
+	if (SPEED_CAP != 0) {
+		if (rate >= SPEED_CAP) {
+			delta_x *= SPEED_CAP / rate;
+			delta_y *= SPEED_CAP / rate;
+		}
+	}
+	rate /= ms;
+	rate -= OFFSET;
+	if (rate > 0) {
+		rate *= ACCELERATION;
+		accel_sens += rate;
+	}
+	if (SENS_CAP > 0 && accel_sens >= SENS_CAP) {
+		accel_sens = SENS_CAP;
+	}
+	accel_sens /= SENSITIVITY;
+	delta_x *= accel_sens;
+	delta_y *= accel_sens;
+	delta_x *= POST_SCALE_X;
+	delta_y *= POST_SCALE_Y;
+	delta_x += carry_x;
+	delta_y += carry_y;
+	carry_x = delta_x - Leet_round(delta_x);
+	carry_y = delta_y - Leet_round(delta_y);
+#endif
+	// Button state.
+    mouseXAbs += Leet_round(delta_x);
+    mouseYAbs += Leet_round(delta_y);
+    mouseButtons = report->buttons;
+    updateTX();
+	uint8_t button_changed_mask = report->buttons ^ prev_report.buttons;
+	if(button_changed_mask & report->buttons) {
+		// printf(" %c%c%c",
+		//        report->buttons & MOUSE_BUTTON_LEFT   ? 'L' : '-',
+		//        report->buttons & MOUSE_BUTTON_MIDDLE ? 'M' : '-',
+		//        report->buttons & MOUSE_BUTTON_RIGHT  ? 'R' : '-');
+	}
+    prev_report = *report;
+	//printf("\n");
+}
+//-----------------------------------------------------------------------------
+// Вызывается при получении отчета от устройства через конечную точку прерывания
+// Примечание: если есть идентификатор отчета (составной), то это 1-й байт отчета
+void tuh_hid_report_received_cb(uint8_t dev_addr, uint8_t instance, uint8_t const *report, uint16_t len)
+{
+  switch (tuh_hid_interface_protocol(dev_addr, instance))
+  {
+
+  case HID_ITF_PROTOCOL_KEYBOARD:
+    kb_addr = dev_addr;
+    kb_inst = instance;
+    rk_keyboard((const hid_keyboard_report_t *)report, len);
+    break;
+
+  case HID_ITF_PROTOCOL_MOUSE: // mouse(report, len);break;
+  {
+      process_mouse_report((hid_mouse_report_t const *)report);
+      break;
+  }
+  default:
+      break; // gamepad (report,len);break;
+             // continue to request to receive report
+  }
+  if (!tuh_hid_receive_report(dev_addr, instance))
+      panic("Error: cannot request to receive report\r\n");
+}
+
+
+
+
+///////////////////////////////////////////////////////////////////////////////////////////
+// Invoked when device is mounted (configured)
+/*  void tuh_mount_cb (uint8_t daddr)
+{
+   if(DEBUG) printf("tuh_mount_cb = %d\r\n", daddr);
+
+
+} */
+
+///////////////////////////////////////////////////////////////////////////////////////////
+// Вызывается при подключении устройства с интерфейсом hid
+// Дескриптор отчета также доступен для использования. tuh_hid_parse_report_descriptor()
+// может использоваться для анализа общего /достаточно простого дескриптора.
+// Примечание: если длина дескриптора отчета > CFG_TUH_ENUMERATION_BUFSIZE, он будет пропущен
+// следовательно, report_desc = NULL, desc_len = 0
+void tuh_hid_mount_cb(uint8_t daddr, uint8_t instance, uint8_t const *desc_report, uint16_t desc_len)
+{
+  //debug_print("HID device address = %d, instance = %d is mounted\n", daddr, instance);
+
+  dev_info_t *dev = &dev_info[daddr - 1];
+  dev->mounted = true;
+
+  // Get Device Descriptor
+  // tuh_descriptor_get_device(daddr, &dev->desc_device, 18, print_device_descriptor, 0);
+
+  switch (tuh_hid_interface_protocol(daddr, instance))
+  {
+  case HID_ITF_PROTOCOL_KEYBOARD:
+    //debug_print("HID Interface Protocol = Keyboard\n");
+
+    kb_addr = daddr;
+    kb_inst = instance;
+
+    tuh_hid_receive_report(daddr, instance);
+    //ws2812_set_rgb(0, LEDBR, LEDBR);
+    break;
+
+  case HID_ITF_PROTOCOL_MOUSE:
+    //debug_print("HID Interface Protocol = Mouse\n");
+
+    tuh_hid_receive_report(daddr, instance);
+    break;
+  }
+}
+// Вызывается, когда устройство с интерфейсом hid не подключено
+void tuh_hid_umount_cb(uint8_t daddr, uint8_t instance)
+{
+  //debug_print("HID device address = %d, instance = %d is unmounted\r\n", daddr, instance);
+  dev_info_t *dev = &dev_info[daddr - 1];
+  dev->mounted = false;
+
+  // print device summary
+  //print_lsusb();
+
+  //ws2812_set_rgb(LEDBR, 0, 0);
+}
+
 extern TCP_SERVER_T* state;
+
+uint32_t lastTimestamp = to_ms_since_boot(get_absolute_time());
 
 int main()
 {
@@ -480,14 +701,14 @@ int main()
     set_sys_clock_pll(PICO_CLOCK_PLL, PICO_CLOCK_PLL_DIV1, PICO_CLOCK_PLL_DIV2); // 252000
     //set_sys_clock_khz(320000, false);
     recursive_mutex_init(get_sd_mutex());
-    stdio_init_all();
+    //stdio_init_all();
     // stdio_set_translate_crlf(&stdio_usb, false);
 
     multicore_launch_core1(main1);
     setup();
 #if 1//def KBD_EMU
     tusb_init(); // инициализация USB OTG
-    kb_update_leds();
+    //kb_update_leds();
 #endif
     while (true)
     {

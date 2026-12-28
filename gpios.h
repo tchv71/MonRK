@@ -21,8 +21,8 @@
 
 #define PIN_DRQ   4
 
-//#define PIN_nDACK 5
-#define PIN_ADDRWR 5
+#define PIN_nDACK 5
+//#define PIN_ADDRWR 5
 
 #define PIN_nIOW  0
 #define PIN_nIOR  3
@@ -42,7 +42,7 @@
 
 #define PIN_A0 28
 #define PIN_A1 29
-//#define PIN_nCS2 23
+#define PIN_nCS2 23
 #define PIN_nWR 6
 #define PIN_nRD 7
 #define PIN_USR_KEY 24
@@ -58,7 +58,7 @@ enum
 
 #define A0_MASK   (1 << PIN_A0)
 #define A1_MASK   (1 << PIN_A1)
-//#define nCS2_MASK (1 << PIN_nCS2)
+#define nCS2_MASK (1 << PIN_nCS2)
 #define nWR_MASK  (1 << PIN_nWR)
 #define nRD_MASK  (1 << PIN_nRD)
 
@@ -73,6 +73,7 @@ enum
 
 #define FIFO_PIO pio0
 #define DMA_PIO pio1
+
 #define FIFO_IRQ PIO0_IRQ_0
 
 #endif

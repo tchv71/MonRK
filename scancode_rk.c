@@ -1,5 +1,5 @@
-#include "init.h"
-#include "bsp/board.h"
+//#include "init.h"
+//#include "bsp/board.h"
 #include "tusb.h"
 #include "scancode_rk.h"
 

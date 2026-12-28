@@ -2,6 +2,8 @@
 // (c) 10-05-2014 vinxru (aleksey.f.morozov@gmail.com)
 
 #include "proto.h"
+#include <hardware/gpio.h>
+#include <hardware/pio.h>
 
 void RkSd_Main();
 
@@ -37,7 +39,6 @@ void wait();
 void sendStart(BYTE c)
 {
 #if !USE_DMA
-#if !USE_DMA
   wait ();
   DATA_BUS_OUT();
   WRITE_DATA(c);
@@ -54,9 +55,10 @@ void recvStartNoDma()
   dm_mode = DM_RECEIVE;
   cmd_buf_recv_ptr = cmd_buf_recv;
 }
+#endif
 WORD l;
 #if USE_DMA
-#define recvStartNoDma()
+//#define recvStartNoDma()
 
 #else
 extern volatile bool bEvent;
@@ -80,16 +82,15 @@ void  inline __time_critical_func(wait)()
 }
 #endif
 
-#if !USE_DMA
 void __not_in_flash_func(recvStart)()
 {
 #if !USE_DMA
   wait ();
   DATA_BUS_IN ();
-}
 #else
 #define recvStart()
 #endif
+}
 
 BYTE __not_in_flash_func(recvByte)()
 {

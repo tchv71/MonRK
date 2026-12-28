@@ -14,11 +14,13 @@ void wait();
 #endif
 void sendStart(BYTE c); 
 void sendByte(BYTE c);
+void sendWord(WORD w);
 void recvStart();
-BYTE wrecv();
+BYTE recvByte();
+WORD recvWord();
 #if USE_DMA
 void __not_in_flash_func(dma_receive)(BYTE* ptr1, WORD len);
-void __not_in_flash_func(dma_send)(BYTE* ptr1, WORD len);
+void __not_in_flash_func(dma_send)(const BYTE* ptr1, WORD len);
 void sendFlush();
 void recvStartNoDma();
 #endif

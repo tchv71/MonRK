@@ -54,7 +54,7 @@ endPart:
   wait 1 gpio CSR_PIN ; wait for CSR to go high (inactive) 
 .wrap
 
-.program rom
+.program kbdRead
 .define public PIN_nCS2 2
 .define public PIN_nWR 6
 .side_set 1 opt
@@ -81,6 +81,14 @@ s1:
   wait 1 gpio PIN_nCS2
 .wrap
 
+.program kbdWrite
+.define public PIN_nWR 6
+.wrap_target
+  wait 0 gpio PIN_nWR
+  wait 1 gpio PIN_nWR
+  in pins, 26;14+8+4
+  push noblock
+.wrap
 .program dmaRead
 ;;.define public nDACK_PIN 5
 .define public nIOR_PIN  3

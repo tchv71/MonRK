@@ -18,6 +18,7 @@
 #include "time.h"
 #include "stdlib.h"
 #include "pico/aon_timer.h"
+#include "CircBuffer.h"
 
 // extern SerialUSB serial;
 
@@ -124,7 +125,7 @@ void __no_inline_not_in_flash_func (updateTX)()
     pio_sm_put_blocking(FIFO_PIO, fifoKbdRdSm, ((uint32_t)portCtrl << 24) |((uint32_t)portC << 16) | ((uint32_t)portB << 8) | (uint32_t)portA);
 }
 
-
+/*
 void __not_in_flash_func(pio_irq_handler_read)()
 {
     uint32_t readVal = pio_sm_get_blocking(FIFO_PIO, fifoReadSm); // FIFO_PIO->rxf[fifoReadSm];
@@ -149,7 +150,101 @@ void __not_in_flash_func(pio_irq_handler_read)()
     }
     updateFifoReadAhead();
 }
+*/
 
+void __not_in_flash_func(pio_irq_handler_kbd_wr)()
+{
+    if (pio_sm_is_rx_fifo_empty(DMA_PIO, dmaKbdWrSm))
+    {
+        for (int i=0;i<2;++i) ;
+        return;
+    }
+    uint32_t val = pio_sm_get_blocking(DMA_PIO, dmaKbdWrSm);
+    DMA_PIO->irq = 1;
+
+    uint8_t w_addr = (val & 3);
+    uint8_t v_val = (val & (GPIO_CD_MASK << 4)) >> (PIN_CD7 + 4);
+    switch (w_addr)
+    {
+#if 1//def KBD_EMU
+    case 0:
+        portA = v_val;
+        updateTX();
+        break;
+    case 2:
+        break;
+    case 3:
+        portCtrl = v_val;
+        if (v_val == PPI_MOUSE_MODE)
+        {
+            portASave = portA; portBSave = portB; portCSave = portC;
+            //portA = portB = portC = 0;
+
+            bPpiKbdMode = false;
+            updateTX();
+        }
+        else if (v_val == PPI_KBD_MODE)
+        {
+            portA = portASave; portB = portBSave; portC = portCSave;
+            bPpiKbdMode = true;
+            updateTX();
+        }
+        if ( bPpiKbdMode && (v_val & 0x80) == 0)
+        {
+            uint8_t bitNo = (v_val >> 1) & 7;
+            if (v_val & 1)
+                portC |= 1 << bitNo;
+            else
+                portC &= ~(1 << bitNo);
+        }
+        break;
+
+#else
+    case 1:
+        addr = v_val;
+        if (addr == 0x20)
+            lastAddr2 = addr;
+        else if (addr == 0 && lastAddr2 == 0x20)
+        {
+            bEvent = true;
+            __sev();
+        }
+        break;
+    case 2:
+    {
+        addr |= ((int16_t)v_val) << 8;
+        uint8_t r_val = rom[addr & 0x7f];
+        pio_sm_put_blocking(FIFO_PIO, dmaKbdSm, 0xFF << 8 | r_val);
+    }
+    break;
+#endif
+    default:
+        break;
+    }
+}
+
+void __not_in_flash_func(pio_irq_handler_kbd_rd)()
+{
+    if (pio_sm_is_rx_fifo_empty(FIFO_PIO, fifoKbdRdSm))
+        return;
+    uint32_t val = pio_sm_get_blocking(FIFO_PIO, fifoKbdRdSm);
+    uint8_t w_addr = (val & 3);
+    if (!bPpiKbdMode)
+    {
+        if (w_addr == 0)
+            mouseXAbsOld = mouseXAbs - mouseXAbs % mouseDiv;
+        else if (w_addr == 1)
+            mouseYAbsOld = mouseYAbs - mouseYAbs % mouseDiv;
+        else
+            return;
+        updateTX();
+        return;
+    }
+    if (w_addr == 2)
+        updateTX();
+}
+
+#if 0
 /*
  * Set up PIOs for pico <-> CPU interface
  */
@@ -209,6 +304,7 @@ void fifoPioInit()
     updateFifoReadAhead();
 #endif
 }
+#endif
 
 #if 0
 /* Clock */
@@ -305,7 +401,7 @@ extern "C"
 #define TEST_ITERATIONS 10
 #define POLL_TIME_S 5
 
-const uint16_t DATA_BUF_SIZE = sizeof(streamInBuf);
+const uint16_t DATA_BUF_SIZE = 10 * 1024;
 bool bSockEstablished = false;
 
 static TCP_SERVER_T *tcp_server_init(void)
@@ -383,9 +479,9 @@ err_t tcp_server_send_data(void *arg, struct tcp_pcb *tpcb)
     // can use this method to cause an assertion in debug mode, if this method is called when
     // cyw43_arch_lwip_begin IS needed
     //cyw43_arch_lwip_check();
-    uint16_t size = pStreamOutBufPtr - streamOutBuf;
+    uint16_t size = bufOut.getSize();
     cyw43_arch_lwip_begin();
-    err_t err = tcp_write(tpcb, streamOutBuf, size, TCP_WRITE_FLAG_COPY);
+    err_t err = tcp_write(tpcb, bufOut.getPtr(), size, TCP_WRITE_FLAG_COPY);
     cyw43_arch_lwip_end();
     if (err != ERR_OK)
     {
@@ -412,24 +508,22 @@ err_t tcp_server_recv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err
         // pStreamInBufEnd = pStreamInBufPtr = streamInBuf;
         if (len > DATA_BUF_SIZE)
             len = DATA_BUF_SIZE;
-        ptrdiff_t bufferRemains = (streamInBuf + sizeof(streamInBuf)) - (pStreamInBufEnd + len);
+        ptrdiff_t bufferRemains = bufIn.remains(len);
         if (bufferRemains >= 0)
-            pbuf_copy_partial(p, pStreamInBufEnd, len, 0);
+        {
+            pbuf_copy_partial(p, bufIn.getEndPtr(), len, 0);
+            bufIn.reserve(len);
+        }
         else
         {
-            pbuf_copy_partial(p, pStreamInBufEnd, len + bufferRemains, 0);
-            pbuf_copy_partial(p, streamInBuf, len + bufferRemains, 0);
+            pbuf_copy_partial(p, bufIn.getEndPtr(), len + bufferRemains, 0);
+            pbuf_copy_partial(p, bufIn.getStartPtr(), len + bufferRemains, 0);
+            bufIn.setEndToStart(-bufferRemains);
         }
         // uint32_t ints = save_and_disable_interrupts();
         // pStreamInBufPtr = streamInBuf;
-        pStreamInBufEnd = streamInBuf + (pStreamInBufEnd - streamInBuf + len) % sizeof(streamInBuf);
-        if (len > 0 && (currentStatus & RXEMPTY) != 0)
-        {
-            nextValue = *pStreamInBufPtr++;
-            currentStatus &= ~RXEMPTY;
-            //outLength = 0xFF;
-            updateFifoReadAhead();
-        }
+        //pStreamInBufEnd = streamInBuf + (pStreamInBufEnd - streamInBuf + len) % sizeof(streamInBuf);
+        updateFifoReadAhead();
         // restore_interrupts_from_disabled(ints);
         DEBUG_printf("tcp_server_recv %d/%d err %d\n", p->tot_len, state->recv_len, err);
 
@@ -627,7 +721,7 @@ void networkInit()
 }
 
 // const uint16_t DATA_BUF_SIZE = sizeof(streamInBuf);
-bool bSockEstablished = false;
+//bool bSockEstablished = false;
 bool bSerialEstablished = false;
 
 class SerialUSB

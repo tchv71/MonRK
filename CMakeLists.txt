@@ -46,9 +46,10 @@ target_sources(MonRk PRIVATE main.cpp
 # Serial.cpp RP2040USB.cpp
  loop.cpp sd.c 86rksd.c fs.c proto.c usb_msc_driver.c
  cpmfs.c device.c ftpd.c ftpd_cpm.c common.h
+ scancode_rk.c
 )
-add_compile_definitions(PICO_STACK_SIZE=0x4000)
-pico_set_linker_script(MonRk ${CMAKE_SOURCE_DIR}/memmap_custom.ld)
+#add_compile_definitions(PICO_STACK_SIZE=0x4000)
+#pico_set_linker_script(MonRk ${CMAKE_SOURCE_DIR}/memmap_custom.ld)
 
 pico_set_program_name(MonRk "MonRK")
 pico_set_program_version(MonRk "0.1")
@@ -59,7 +60,7 @@ pico_generate_pio_header(MonRk ${CMAKE_CURRENT_LIST_DIR}/ws2812.pio)
 
 # Modify the below lines to enable/disable output over UART/USB
 pico_enable_stdio_uart(MonRk 0)
-pico_enable_stdio_usb(MonRk 1)
+pico_enable_stdio_usb(MonRk 0)
 set(PICO_USE_GPIO_COPROCESSOR 0 CACHE BOOL OFF FORCE)
 set(PICO_DEOPTIMIZED_DEBUG 0 CACHE BOOL OFF FORCE)
 # Add the standard library to the build
@@ -69,7 +70,8 @@ target_link_libraries(MonRk PRIVATE
         hardware_spi
         hardware_dma
         #hardware_rtc
-        #tinyusb_device
+        tinyusb_device
+        tinyusb_host
         pico_multicore
         pico_unique_id
         pico_aon_timer
