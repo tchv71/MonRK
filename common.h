@@ -31,8 +31,7 @@ enum
     SPI_SCK = 10,
     SPI_TX  = 11
 }; 
-#define _SPI spi1
-#define BAUD (1000*1000)
+
 
 typedef uint8_t   BYTE;
 typedef uint16_t  WORD;

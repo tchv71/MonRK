@@ -130,8 +130,8 @@ void loadFifoReadProgram()
     if (fifoReadProgOffset < 0)
         panic("Failed add fifoReadProgram");
 
-    //pio_sm_set_pins_with_mask(FIFO_PIO, fifoReadSm, DIR_MASK, DIR_MASK);
-    //pio_sm_set_pindirs_with_mask(FIFO_PIO, fifoReadSm, DIR_MASK, DIR_MASK);
+    //pio_sm_set_pins_with_mask(FIFO_PIO, fifoReadSm, GPIO_MASK(PIN_DIR), GPIO_MASK(PIN_DIR));
+    //pio_sm_set_pindirs_with_mask(FIFO_PIO, fifoReadSm, GPIO_MASK(PIN_DIR), GPIO_MASK(PIN_DIR));
      //hw_set_bits(&FIFO_PIO->input_sync_bypass, (uint32_t)-1/* (1u << PIN_A0_28) | (1u << PIN_CSR) */);
     /* fifoReadProg */
     pio_sm_config readFifoConfig = fifoRead_program_get_default_config(fifoReadProgOffset);
@@ -253,7 +253,7 @@ void dmaPioInit()
 
     pio_gpio_init(FIFO_PIO, PIN_DIR);
     //pio_gpio_init(FIFO_PIO, PIN_nWAIT);
-    uint32_t mask = DIR_MASK;// | nWAIT_MASK;
+    uint32_t mask = GPIO_MASK(PIN_DIR);// | nWAIT_MASK;
     pio_sm_set_pins_with_mask(FIFO_PIO, dmaReadSm, mask, mask);
     pio_sm_set_pindirs_with_mask(FIFO_PIO, dmaReadSm, mask, mask);
 
@@ -379,8 +379,8 @@ extern void networkInit();
 
 void setup()
 {
-    gpio_init_mask(GPIO_CD_MASK | GPIO_CSW_MASK | GPIO_CSR_MASK | GPIO_A0_MASK | GPIO_A1_MASK);
-    gpio_set_dir_in_masked(GPIO_CSW_MASK | GPIO_CSR_MASK | GPIO_A0_MASK | GPIO_A1_MASK);
+    gpio_init_mask(GPIO_CD_MASK | GPIO_MASK(PIN_CSW) | GPIO_MASK(PIN_CSR) | GPIO_MASK(PIN_A0_28) | GPIO_MASK(PIN_A1_29));
+    gpio_set_dir_in_masked(GPIO_MASK(PIN_CSW) | GPIO_MASK(PIN_CSR) | GPIO_MASK(PIN_A0_28) | GPIO_MASK(PIN_A1_29));
     gpio_init(PIN_DIR);
     gpio_put(PIN_DIR, 1);
     gpio_set_dir(PIN_DIR, GPIO_OUT);
@@ -404,23 +404,31 @@ void setup1()
 {
     spi_init(_SPI, BAUD);
     spi_set_format(_SPI, 8, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
-    gpio_set_function(SPI_RX, GPIO_FUNC_SPI);
-    //gpio_set_function(SPI_CSn, GPIO_FUNC_SPI);
-    gpio_set_function(SPI_SCK, GPIO_FUNC_SPI);
-    gpio_set_function(SPI_TX, GPIO_FUNC_SPI);
+    gpio_set_function(PIN_SPI_RX, GPIO_FUNC_SPI);
+    // gpio_set_function(PIN_SPI_CSn, GPIO_FUNC_SPI);
+    gpio_set_function(PIN_SPI_SCK, GPIO_FUNC_SPI);
+    gpio_set_function(PIN_SPI_TX, GPIO_FUNC_SPI);
+    sd_init();
+    multicore_fifo_push_blocking(1);
 
-    gpio_init_mask(A0_MASK | A1_MASK | nCS2_MASK | /* GPIO_CD_MASK |  */nWR_MASK | nRD_MASK);
+    gpio_init_mask(GPIO_MASK(PIN_A1_29) | /* GPIO_MASK(PIN_nCS2) | GPIO_CD_MASK |  */ GPIO_MASK(PIN_nWR) | GPIO_MASK(PIN_nRD) | GPIO_MASK(PIN_nIORD) | GPIO_MASK(PIN_nIORD));
 
-    gpio_init (SPI_CSn);
-    gpio_put (SPI_CSn, 1);
-    gpio_set_dir (SPI_CSn, GPIO_OUT);
- 
-    gpio_init (PIN_DRQ);
-    gpio_put (PIN_DRQ, 0);
-    gpio_set_dir (PIN_DRQ, GPIO_OUT);
+    gpio_init(PIN_SPI_CSn);
+    gpio_put(PIN_SPI_CSn, 1);
+    gpio_set_dir(PIN_SPI_CSn, GPIO_OUT);
 
-    gpio_init(PIN_nDACK);
-    gpio_set_dir(PIN_nDACK, GPIO_IN);
+    gpio_init(PIN_DRQ);
+    gpio_put(PIN_DRQ, 0);
+    gpio_set_dir(PIN_DRQ, GPIO_OUT);
+
+    // gpio_init(PIN_nWAIT);
+    // gpio_put(PIN_nWAIT, 1);
+    // gpio_set_dir(PIN_nWAIT, GPIO_OUT);
+    //gpio_set_drive_strength(PIN_nWAIT, GPIO_DRIVE_STRENGTH_12MA);
+    //gpio_pull_down(PIN_nWAIT);
+
+    //gpio_init(PIN_nDACK);
+    //gpio_set_dir(PIN_nDACK, GPIO_IN);
 
     gpio_init(PIN_nIORD);
     gpio_set_dir(PIN_nIORD, GPIO_IN);
@@ -428,10 +436,10 @@ void setup1()
     gpio_init(PIN_nIOWR);
     gpio_set_dir(PIN_nIOWR, GPIO_IN);
 
-    // gpio_init(25);
-    // gpio_set_dir(25, GPIO_OUT);
-    // gpio_put(25, 1);
-
+    gpio_init(PIN_LED);
+    gpio_set_dir(PIN_LED, GPIO_OUT);
+    //gpio_put(PIN_LED, 0);
+    LedOff();
     // SD cards' DO MUST be pulled up.
     gpio_pull_up(PIN_SPI_RX);
 }
@@ -457,8 +465,8 @@ extern void networkInit();
 /*
 void setup()
 {
-    gpio_init_mask(GPIO_CD_MASK | GPIO_CSW_MASK | GPIO_CSR_MASK | GPIO_A0_MASK);
-    gpio_set_dir_in_masked(GPIO_CSW_MASK | GPIO_CSR_MASK | GPIO_A0_MASK);
+    gpio_init_mask(GPIO_CD_MASK | GPIO_MASK(PIN_CSW) | GPIO_MASK(PIN_CSR) | GPIO_MASK(PIN_A0));
+    gpio_set_dir_in_masked(GPIO_MASK(PIN_CSW) | GPIO_MASK(PIN_CSR) | GPIO_MASK(PIN_A0));
     gpio_init (PIN_DIR);
     gpio_put (PIN_DIR, 0);
     gpio_set_dir (PIN_DIR, GPIO_OUT);

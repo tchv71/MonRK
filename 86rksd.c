@@ -295,8 +295,8 @@ void cmd_find()
       return;
   }
   // pio_gpio_init(FIFO_PIO, PIN_DIR);
-  // pio_sm_set_pins_with_mask(FIFO_PIO, dmaReadSm, DIR_MASK, DIR_MASK);
-  // pio_sm_set_pindirs_with_mask(FIFO_PIO, dmaReadSm, DIR_MASK, DIR_MASK);
+  // pio_sm_set_pins_with_mask(FIFO_PIO, dmaReadSm, GPIO_MASK(PIN_DIR), GPIO_MASK(PIN_DIR));
+  // pio_sm_set_pindirs_with_mask(FIFO_PIO, dmaReadSm, GPIO_MASK(PIN_DIR), GPIO_MASK(PIN_DIR));
 
   for (; n; --n)
   {
@@ -1174,7 +1174,7 @@ void __not_in_flash_func(dma_send64)(const BYTE *ptr, WORD* pLen)
   do
   {
     DATA_IN();
-    while (gpio_get_all() & (nIOR_MASK/*  | nDACK_MASK */))
+    while (gpio_get_all() & (GPIO_MASK(PIN_nIORD)/*  | nDACK_MASK */))
       ;
     DATA_OUT();
     WRITE_DATA(*ptr++); // PORTD = *ptr++;
@@ -1196,7 +1196,7 @@ static inline BYTE READ_DATA()
 void __not_in_flash_func(dma_receive)(BYTE *ptr, WORD len)
 {
 #if 1
-  uint mask = DRQ_MASK | DIR_MASK;
+  uint mask = GPIO_MASK(PIN_DRQ) | GPIO_MASK(PIN_DIR);
   gpio_init_mask(mask);
   gpio_put_masked(mask, mask);
   gpio_set_dir_out_masked(mask);
@@ -1218,7 +1218,7 @@ void __not_in_flash_func(dma_receive)(BYTE *ptr, WORD len)
   uint32_t ints = save_and_disable_interrupts();
   do
   {
-    while (gpio_get_all() & (nIOW_MASK | nDACK_MASK))
+    while (gpio_get_all() & (GPIO_MASK(PIN_nIOWR) | nDACK_MASK))
       ;
     while (gpio_get(nIOW) == 0)
       ;

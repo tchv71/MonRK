@@ -51,7 +51,7 @@ void __not_in_flash_func(pio_irq_handler_write)()
 {
     uint32_t writeVal = pio_sm_get_blocking(DMA_PIO, fifoWrite2Sm);//DMA_PIO->rxf[fifoWrite2Sm];
 
-    if ((writeVal & (GPIO_A0_MASK >> PIN_CD7)) == 0) // write val
+    if ((writeVal & (GPIO_MASK(PIN_A0_28) >> PIN_CD7)) == 0) // write val
     {
         uint8_t c = writeVal & 0xff;
         bufOut.put(c);
@@ -264,8 +264,8 @@ void fifoPioInit()
         gpio_set_drive_strength( PIN_CD7 + i, GPIO_DRIVE_STRENGTH_12MA);
     }
     pio_gpio_init(FIFO_PIO, PIN_DIR);
-    pio_sm_set_pins_with_mask(FIFO_PIO, fifoReadSm, DIR_MASK, DIR_MASK);
-    pio_sm_set_pindirs_with_mask(FIFO_PIO, fifoReadSm, DIR_MASK, DIR_MASK);
+    pio_sm_set_pins_with_mask(FIFO_PIO, fifoReadSm, GPIO_MASK(PIN_DIR), GPIO_MASK(PIN_DIR));
+    pio_sm_set_pindirs_with_mask(FIFO_PIO, fifoReadSm, GPIO_MASK(PIN_DIR), GPIO_MASK(PIN_DIR));
     // pio_sm_set_consecutive_pindirs(FIFO_PIO, fifoReadSm, DIR, 1, true);
 
     /* fifoReadProg */

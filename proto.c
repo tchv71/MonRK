@@ -169,7 +169,7 @@ void __not_in_flash_func(dma_send)(const BYTE *ptr, WORD len)
   do
   {
     DATA_IN();
-    while (gpio_get_all() & (nIOR_MASK | nDACK_MASK))
+    while (gpio_get_all() & (GPIO_MASK(PIN_nIORD) | nDACK_MASK))
       ;
     DATA_OUT();
     WRITE_DATA(*ptr++); // PORTD = *ptr++;
@@ -205,7 +205,7 @@ void __not_in_flash_func(dma_receive)(BYTE *ptr, WORD len)
   uint32_t ints = save_and_disable_interrupts();
   do
   {
-    while (gpio_get_all() & (nIOW_MASK | nDACK_MASK))
+    while (gpio_get_all() & (GPIO_MASK(PIN_nIOWR) | nDACK_MASK))
       ;
     while (gpio_get(nIOW) == 0)
       ;
