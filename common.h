@@ -13,7 +13,6 @@ typedef unsigned int uint;
 #include <pico/platform/sections.h>
 #include <hardware/address_mapped.h>
 #include <hardware/sync.h>
-#include "pico/lock_core.h"
 #include <pico/sync.h>
 #include <lwip/ip_addr.h>
 
@@ -59,11 +58,9 @@ extern recursive_mutex_t sd_mutex2;
 #define MTX_TRY_ENTER() recursive_mutex_try_enter(&sd_mutex2, NULL)
 #define MTX_EXIT() recursive_mutex_exit(&sd_mutex2)
 
-extern bool bKbdEmu;
 extern bool lastLedVal;
 
-#define LedUpdate() gpio_put(PIN_LED, lastLedVal^(!bKbdEmu))  
-#define Led(value)  lastLedVal = value; LedUpdate()
+#define Led(value)  gpio_put(PIN_LED, value)
 #define LedOff() Led(false)
 #define LedOn()  Led(true)
 

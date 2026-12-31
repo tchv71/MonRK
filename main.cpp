@@ -118,7 +118,7 @@ void setupFifoGpio()
         pio_gpio_init(FIFO_PIO, PIN_CD7 + i);
         gpio_set_drive_strength(PIN_CD7 + i, GPIO_DRIVE_STRENGTH_12MA);
     }
-    pio_gpio_init(FIFO_PIO, PIN_DIR);
+    //pio_gpio_init(FIFO_PIO, PIN_DIR);
 }
 
 void loadFifoReadProgram()
@@ -139,7 +139,7 @@ void loadFifoReadProgram()
     sm_config_set_jmp_pin(&readFifoConfig, PIN_A0_28);
     sm_config_set_mov_status(&readFifoConfig, STATUS_TX_LESSTHAN, 1);
     sm_config_set_fifo_join(&readFifoConfig, PIO_FIFO_JOIN_TX);
-    sm_config_set_sideset_pin_base(&readFifoConfig, PIN_DIR);
+    //sm_config_set_sideset_pin_base(&readFifoConfig, PIN_DIR);
     sm_config_set_out_pins(&readFifoConfig, PIN_CD7, 8);
     sm_config_set_in_shift(&readFifoConfig, true, false, 32);  // R shift
     sm_config_set_out_shift(&readFifoConfig, true, false, 32); // R shift
@@ -179,6 +179,8 @@ void loadFifoWriteProgram()
 /*
  * Set up PIOs for pico <-> CPU interface
  */
+void loadKbdProgram();
+
 void fifoPioInit()
 {
     setupFifoGpio();
@@ -186,6 +188,7 @@ void fifoPioInit()
     loadFifoReadProgram();
 #endif
     loadFifoWriteProgram();
+    loadKbdProgram();
 }
 
 /*
@@ -197,8 +200,8 @@ void fifoPioInit()
 
 void loadKbdProgram()
 {
-    pio_sm_claim(FIFO_PIO, fifoKbdRdSm);
-    PIO pio = FIFO_PIO;
+    pio_sm_claim(ADD_PIO, fifoKbdRdSm);
+    PIO pio = ADD_PIO;
     uint irq = PIO0_IRQ_0;
     kbdReadProgramOffset = pio_add_program(pio, &kbdRead_program);
     if (kbdReadProgramOffset < 0)
@@ -208,7 +211,7 @@ void loadKbdProgram()
     pio_sm_config kbdConfig = kbdRead_program_get_default_config(kbdReadProgramOffset);
     sm_config_set_in_pins(&kbdConfig, PIN_A0_28);
     sm_config_set_jmp_pin(&kbdConfig, PIN_nWR);
-    sm_config_set_sideset_pin_base(&kbdConfig, PIN_DIR);
+    //sm_config_set_sideset_pin_base(&kbdConfig, PIN_DIR);
     sm_config_set_out_pins(&kbdConfig, PIN_CD7, 8);
 #define SH_LEFT false
 #define SH_RIGHT true
@@ -251,17 +254,17 @@ void dmaPioInit()
     if (dmaReadProgOffset<0)
         panic("Failed add dmaReadProgram");
 
-    pio_gpio_init(FIFO_PIO, PIN_DIR);
+    //pio_gpio_init(FIFO_PIO, PIN_DIR);
     //pio_gpio_init(FIFO_PIO, PIN_nWAIT);
-    uint32_t mask = GPIO_MASK(PIN_DIR);// | nWAIT_MASK;
-    pio_sm_set_pins_with_mask(FIFO_PIO, dmaReadSm, mask, mask);
-    pio_sm_set_pindirs_with_mask(FIFO_PIO, dmaReadSm, mask, mask);
+    //uint32_t mask = GPIO_MASK(PIN_DIR);// | nWAIT_MASK;
+    //pio_sm_set_pins_with_mask(FIFO_PIO, dmaReadSm, mask, mask);
+    //pio_sm_set_pindirs_with_mask(FIFO_PIO, dmaReadSm, mask, mask);
 
     pio_sm_config readDmaConfig = dmaRead_program_get_default_config(dmaReadProgOffset);
     //sm_config_set_in_pins(&readDmaConfig, PIN_CSR);
     //sm_config_set_jmp_pin(&readDmaConfig, PIN_nDACK);
     sm_config_set_fifo_join(&readDmaConfig, PIO_FIFO_JOIN_TX);
-    sm_config_set_sideset_pin_base(&readDmaConfig, PIN_DIR);
+    //sm_config_set_sideset_pin_base(&readDmaConfig, PIN_DIR);
     sm_config_set_out_pins(&readDmaConfig, PIN_CD7, 8);
     //sm_config_set_set_pins(&readDmaConfig, PIN_nWAIT, 1);
     sm_config_set_in_shift(&readDmaConfig, true, false, 32); // R shift
@@ -292,99 +295,16 @@ void dmaPioInit()
     pio_sm_set_enabled(pioRwr, smRwr, true /* false */);
 }
 
-
-// Picoboard has a button attached to the flash CS pin, which the bootrom
-// checks, and jumps straight to the USB bootcode if the button is pressed
-// (pulling flash CS low). We can check this pin in by jumping to some code in
-// SRAM (so that the XIP interface is not required), floating the flash CS
-// pin, and observing whether it is pulled low.
-//
-// This doesn't work if others are trying to access flash at the same time,
-// e.g. XIP streamer, or the other core.
-
-bool __no_inline_not_in_flash_func(get_usr_button)() {
-#if 0
-    const uint CS_PIN_INDEX = 1;
-
-    // Must disable interrupts, as interrupt handlers may be in flash, and we
-    // are about to temporarily disable flash access!
-    uint32_t flags = save_and_disable_interrupts();
-
-    // Set chip select to Hi-Z
-    hw_write_masked(&ioqspi_hw->io[CS_PIN_INDEX].ctrl,
-                    GPIO_OVERRIDE_LOW << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
-                    IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
-
-    // Note we can't call into any sleep functions in flash right now
-    for (volatile int i = 0; i < 1000; ++i);
-
-    // The HI GPIO registers in SIO can observe and control the 6 QSPI pins.
-    // Note the button pulls the pin *low* when pressed.
-#if PICO_RP2040
-    #define CS_BIT (1u << 1)
-#else
-    #define CS_BIT SIO_GPIO_HI_IN_QSPI_CSN_BITS
-#endif
-    bool button_state = !(sio_hw->gpio_hi_in & CS_BIT);
-
-    // Need to restore the state of chip select, else we are going to have a
-    // bad time when we return to code in flash!
-    hw_write_masked(&ioqspi_hw->io[CS_PIN_INDEX].ctrl,
-                    GPIO_OVERRIDE_NORMAL << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
-                    IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
-
-    restore_interrupts(flags);
-#else
-#if 0
-    gpio_set_dir(PIN_LED, GPIO_IN);
-    //sleep_ms(10);
-    for (volatile int i = 0; i < 1000; ++i);
-    bool button_state = gpio_get(PIN_LED);
-    gpio_set_dir(PIN_LED, GPIO_OUT);
-#else
-    bool button_state = !gpio_get(PIN_USR_KEY);
-#endif
-#endif
-    return button_state;
-}
-
-#ifdef KBD_EMU
-bool bKbdEmu = true;
-#else
-bool bKbdEmu = false;
-#endif
-
-
-void switchConfig()
-{
-    bKbdEmu = !bKbdEmu;
-    if (bKbdEmu)
-    {
-        //pio_remove_program_and_unclaim_sm( &kbd2_program, FIFO_PIO, dmaKbdSm, kbdProgramOffset);
-        pio_sm_set_enabled(FIFO_PIO, fifoReadSm, false);
-        pio_remove_program_and_unclaim_sm( &fifoRead_program, FIFO_PIO, fifoReadSm, fifoReadProgOffset);
-        loadKbdProgram();
-
-    }
-    else
-    {
-        pio_sm_set_enabled(FIFO_PIO, fifoKbdRdSm, false);
-        pio_remove_program_and_unclaim_sm( &kbdRead_program, FIFO_PIO, fifoKbdRdSm, kbdReadProgramOffset);
-        loadFifoReadProgram();
-    }
-    LedUpdate();
-}
-
 extern void networkInit();
 
 void setup()
 {
     gpio_init_mask(GPIO_CD_MASK | GPIO_MASK(PIN_CSW) | GPIO_MASK(PIN_CSR) | GPIO_MASK(PIN_A0_28) | GPIO_MASK(PIN_A1_29));
     gpio_set_dir_in_masked(GPIO_MASK(PIN_CSW) | GPIO_MASK(PIN_CSR) | GPIO_MASK(PIN_A0_28) | GPIO_MASK(PIN_A1_29));
-    gpio_init(PIN_DIR);
-    gpio_put(PIN_DIR, 1);
-    gpio_set_dir(PIN_DIR, GPIO_OUT);
-    gpio_set_drive_strength(PIN_DIR, GPIO_DRIVE_STRENGTH_12MA);
+    //gpio_init(PIN_DIR);
+    //gpio_put(PIN_DIR, 1);
+    //gpio_set_dir(PIN_DIR, GPIO_OUT);
+    //gpio_set_drive_strength(PIN_DIR, GPIO_DRIVE_STRENGTH_12MA);
     gpio_pull_up(PIN_CD7);
 
     gpio_init(PIN_USR_KEY);
@@ -725,20 +645,20 @@ int main()
 //#ifdef KBD_EMU
         tuh_task();
 //#endif
-        uint32_t timestamp = to_ms_since_boot(get_absolute_time());
-        if ((timestamp - lastTimestamp) > 50)
-        {
-            bool bButton = false;
-            bButton = get_usr_button();
-            static bool bLastButton = false;
-            if (bButton && !bLastButton)
-            {
-                MTX_ENTER();
-                switchConfig();
-                MTX_EXIT();
-            }
-            bLastButton = bButton;
-            lastTimestamp = timestamp;
-        }
+        // uint32_t timestamp = to_ms_since_boot(get_absolute_time());
+        // if ((timestamp - lastTimestamp) > 50)
+        // {
+        //     bool bButton = false;
+        //     bButton = get_usr_button();
+        //     static bool bLastButton = false;
+        //     if (bButton && !bLastButton)
+        //     {
+        //         MTX_ENTER();
+        //         switchConfig();
+        //         MTX_EXIT();
+        //     }
+        //     bLastButton = bButton;
+        //     lastTimestamp = timestamp;
+        // }
     }
 }
