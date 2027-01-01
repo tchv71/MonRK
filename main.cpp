@@ -215,7 +215,7 @@ void loadKbdProgram()
 
     pio_sm_config kbdConfig = kbdRead_program_get_default_config(kbdReadProgramOffset);
     sm_config_set_in_pins(&kbdConfig, PIN_A0_28);
-    sm_config_set_jmp_pin(&kbdConfig, PIN_nWR);
+    sm_config_set_jmp_pin(&kbdConfig, PIN_nCSW3);
     //sm_config_set_sideset_pin_base(&kbdConfig, PIN_DIR);
     sm_config_set_out_pins(&kbdConfig, PIN_CD7, 8);
 #define SH_LEFT false
@@ -338,7 +338,7 @@ void setup1()
     sd_init();
     multicore_fifo_push_blocking(1);
 
-    gpio_init_mask(GPIO_MASK(PIN_A1_29) | /* GPIO_MASK(PIN_nCS2) | GPIO_CD_MASK |  */ GPIO_MASK(PIN_nWR) | GPIO_MASK(PIN_nRD) | GPIO_MASK(PIN_nIORD) | GPIO_MASK(PIN_nIORD));
+    gpio_init_mask(GPIO_MASK(PIN_A1_29) | /* GPIO_MASK(PIN_nCS2) | GPIO_CD_MASK |  */ GPIO_MASK(PIN_nCSW3) | GPIO_MASK(PIN_nCSR3) | GPIO_MASK(PIN_nIORD) | GPIO_MASK(PIN_nIORD));
 
     gpio_init(PIN_SPI_CSn);
     gpio_put(PIN_SPI_CSn, 1);

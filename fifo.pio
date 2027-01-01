@@ -55,16 +55,16 @@ endPart:
 .wrap
 
 .program kbdRead
-.define public PIN_nRD 7
-.define public PIN_nCS2 1
+.define public PIN_nCSR3 7
+;;.define public PIN_nCS2 1
 ;;.side_set 1 opt
   pull block
   mov x,osr
 .wrap_target
   mov osr, null       ; change CD0-7 pindirs to inputs
   out pindirs, 8;; side 1
-  wait 0 gpio PIN_nCS2
-  wait 0 gpio PIN_nRD
+  ;;wait 0 gpio PIN_nCS2
+  wait 0 gpio PIN_nCSR3
 ;kbdRead:
   mov isr, null
   mov OSR, !null
@@ -81,32 +81,32 @@ rr01:
 loop0:
   jmp y--, rr01
   out pins, 8
-  in pins, 26;14+8+4
+  in pins, 15 ; 14-8+1+8
   push noblock
 
-  wait 1 gpio PIN_nCS2
+  wait 1 gpio PIN_nCSR3
 .wrap
 
 .program kbdWrite
-.define public PIN_nCS2 1
-.define public PIN_nWR 6
+;;.define public PIN_nCS2 1
+.define public PIN_nCSW3 6
 .wrap_target
-  wait 0 gpio PIN_nCS2
-  wait 0 gpio PIN_nWR
-  wait 1 gpio PIN_nWR
-  in pins, 26;14+8+4
+  ;;wait 0 gpio PIN_nCS2
+  wait 0 gpio PIN_nCSW3
+  wait 1 gpio PIN_nCSW3
+  in pins, 15 ; 14-8+1+8
   push noblock
-  wait 1 gpio PIN_nCS2
+  ;;wait 1 gpio PIN_nCS2
 .wrap
 
 
 .program dmaRead
 ;;.define public nDACK_PIN 5
 .define public nIOR_PIN  3
-.side_set 1 opt
+;.side_set 1 opt
 .wrap_target
   mov osr, null       ; change CD0-7 pindirs to inputs
-  out pindirs, 8 side 1
+  out pindirs, 8; side 1
 
   ;;wait 1 gpio nDACK_PIN ; wait for nDACK_PIN to go inactive (high)
   ;set pins, 1
@@ -114,7 +114,7 @@ loop0:
   wait 0 gpio nIOR_PIN  ; wait for nIOR to go active (low)
   pull noblock
   out pins, 8           ; send the data byte
-  out pindirs, 8 side 0 ; set up CD0-7 as outputs
+  out pindirs, 8; side 0 ; set up CD0-7 as outputs
   ;set pins, 0           ; reset wait trigger
   wait 1 gpio nIOR_PIN ; wait for nIOR_PIN to go inactive (high)
 .wrap

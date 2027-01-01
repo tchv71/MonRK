@@ -163,7 +163,7 @@ void __not_in_flash_func(pio_irq_handler_kbd_wr)()
     DMA_PIO->irq = 1;
 
     uint8_t w_addr = (val & 3);
-    uint8_t v_val = (val & (GPIO_CD_MASK << 4)) >> (PIN_CD7 + 4);
+    uint8_t v_val = (val & (GPIO_CD_MASK << 4)) >> 6;//(PIN_CD7 + 4);
     switch (w_addr)
     {
 #if 1//def KBD_EMU
