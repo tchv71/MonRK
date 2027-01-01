@@ -188,7 +188,7 @@ void fifoPioInit()
     loadFifoReadProgram();
 #endif
     loadFifoWriteProgram();
-    loadKbdProgram();
+    //loadKbdProgram();
 }
 
 /*
@@ -201,6 +201,11 @@ void fifoPioInit()
 void loadKbdProgram()
 {
     pio_sm_claim(ADD_PIO, fifoKbdRdSm);
+    for (uint i = 0; i < 8; ++i)
+    {
+        pio_gpio_init(ADD_PIO, PIN_CD7 + i);
+        gpio_set_drive_strength(PIN_CD7 + i, GPIO_DRIVE_STRENGTH_12MA);
+    }
     PIO pio = ADD_PIO;
     uint irq = PIO0_IRQ_0;
     kbdReadProgramOffset = pio_add_program(pio, &kbdRead_program);
@@ -275,6 +280,7 @@ void dmaPioInit()
     pio_sm_set_enabled(FIFO_PIO, dmaReadSm, true);
 #endif
 
+#if 0
     PIO pioRwr = DMA_PIO;
     const uint smRwr = dmaKbdWrSm;
     pio_sm_claim(pioRwr, smRwr);
@@ -293,6 +299,7 @@ void dmaPioInit()
     irq_set_exclusive_handler(irqRwr, pio_irq_handler_kbd_wr);
     irq_set_enabled(irqRwr, true);
     pio_sm_set_enabled(pioRwr, smRwr, true /* false */);
+#endif
 }
 
 extern void networkInit();
@@ -305,11 +312,11 @@ void setup()
     //gpio_put(PIN_DIR, 1);
     //gpio_set_dir(PIN_DIR, GPIO_OUT);
     //gpio_set_drive_strength(PIN_DIR, GPIO_DRIVE_STRENGTH_12MA);
-    gpio_pull_up(PIN_CD7);
+    //gpio_pull_up(PIN_CD7);
 
-    gpio_init(PIN_USR_KEY);
-    gpio_set_dir(PIN_USR_KEY, false);
-    gpio_set_pulls(PIN_USR_KEY, true, false);
+    // gpio_init(PIN_USR_KEY);
+    // gpio_set_dir(PIN_USR_KEY, false);
+    // gpio_set_pulls(PIN_USR_KEY, true, false);
 
     dmaPioInit();
     fifoPioInit();
@@ -356,8 +363,8 @@ void setup1()
     gpio_init(PIN_nIOWR);
     gpio_set_dir(PIN_nIOWR, GPIO_IN);
 
-    gpio_init(PIN_LED);
-    gpio_set_dir(PIN_LED, GPIO_OUT);
+    //gpio_init(PIN_LED);
+    //gpio_set_dir(PIN_LED, GPIO_OUT);
     //gpio_put(PIN_LED, 0);
     LedOff();
     // SD cards' DO MUST be pulled up.

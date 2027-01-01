@@ -60,7 +60,7 @@ extern recursive_mutex_t sd_mutex2;
 
 extern bool lastLedVal;
 
-#define Led(value)  gpio_put(PIN_LED, value)
+#define Led(value)  //gpio_put(PIN_LED, value)
 #define LedOff() Led(false)
 #define LedOn()  Led(true)
 

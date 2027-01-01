@@ -1124,7 +1124,7 @@ BYTE RkSd_Loop()
   }
 }
 
-#ifdef USE_DMA
+#ifndef USE_DMA
 
 static inline void WRITE_DATA(BYTE c)
 {

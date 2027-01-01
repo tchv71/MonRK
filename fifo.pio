@@ -55,29 +55,35 @@ endPart:
 .wrap
 
 .program kbdRead
+.define public PIN_nRD 7
 .define public PIN_nCS2 1
-.define public PIN_nWR 6
-;.side_set 1 opt
-
+;;.side_set 1 opt
+  pull block
+  mov x,osr
 .wrap_target
-start3:
   mov osr, null       ; change CD0-7 pindirs to inputs
-  out pindirs, 8; side 0
-
+  out pindirs, 8;; side 1
   wait 0 gpio PIN_nCS2
-  jmp pin romRead
-  wait 1 gpio PIN_nWR
+  wait 0 gpio PIN_nRD
+;kbdRead:
   mov isr, null
-  in pins 22;14+8
-  push noblock
-  ;wait 1 gpio PIN_nCS2
-  jmp s1
-romRead:
+  mov OSR, !null
+  out pindirs, 8;; side 0   ; set up CD0-7 as outputs
   pull noblock
-  mov x, osr        ; ensure we have a valid fifio value in x
-  out pins, 8       ; send the data byte
-  out pindirs, 8; side 1   ; set up CD0-7 as outputs
-s1:
+  mov x,osr
+rpt01:
+  in pins, 2
+
+  mov y, isr
+  jmp loop0
+rr01:
+  out null, 8
+loop0:
+  jmp y--, rr01
+  out pins, 8
+  in pins, 26;14+8+4
+  push noblock
+
   wait 1 gpio PIN_nCS2
 .wrap
 
@@ -90,7 +96,10 @@ s1:
   wait 1 gpio PIN_nWR
   in pins, 26;14+8+4
   push noblock
+  wait 1 gpio PIN_nCS2
 .wrap
+
+
 .program dmaRead
 ;;.define public nDACK_PIN 5
 .define public nIOR_PIN  3
@@ -130,11 +139,9 @@ s1:
 .wrap
 
 .program dmaWrite
-.define public nDACK_PIN 5
+;;.define public nDACK_PIN 5
 .define public nIOW_PIN  2
-
-loop:
-  wait 0 gpio nDACK_PIN ; wait for nDACK to go active (low)
+  ;;wait 0 gpio nDACK_PIN ; wait for nDACK to go active (low)
   wait 0 gpio nIOW_PIN  ; wait for nIOW to go active (low)
   ;set pins, 0           ; reset wait trigger
   wait 1 gpio nIOW_PIN  ; wait for nIOW high (inactive)
